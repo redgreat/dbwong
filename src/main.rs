@@ -1,5 +1,7 @@
 mod audit;
+mod connection_parameters;
 mod probe;
+mod profile;
 use axum::{
     Json, Router,
     extract::State,
@@ -140,7 +142,7 @@ async fn overview(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>> {
         .await?;
     let connections = db
         .query(
-            "SELECT id,name,engine,environment,enabled FROM connections WHERE deleted_at IS NULL ORDER BY name",
+            "SELECT id,name,engine,environment,enabled,description FROM connections WHERE deleted_at IS NULL ORDER BY name",
             &[],
         )
         .await?;
@@ -151,7 +153,7 @@ async fn overview(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>> {
         )
         .await?;
     Ok(Json(
-        json!({"session_hours":session_hours,"accounts":accounts.iter().map(|r|json!({"id":r.get::<_,i64>(0),"name":r.get::<_,String>(1),"admin":r.get::<_,bool>(2),"enabled":r.get::<_,bool>(3)})).collect::<Vec<_>>(),"connections":connections.iter().map(|r| { let mut summary=connection(r); summary["enabled"]=json!(r.get::<_,bool>(4)); summary }).collect::<Vec<_>>(),"grants":grants.iter().map(|r|(r.get::<_,i64>(0),r.get::<_,i64>(1))).collect::<Vec<_>>()}),
+        json!({"session_hours":session_hours,"accounts":accounts.iter().map(|r|json!({"id":r.get::<_,i64>(0),"name":r.get::<_,String>(1),"admin":r.get::<_,bool>(2),"enabled":r.get::<_,bool>(3)})).collect::<Vec<_>>(),"connections":connections.iter().map(|r| { let mut summary=connection(r); summary["enabled"]=json!(r.get::<_,bool>(4)); summary["description"]=json!(r.get::<_,String>(5)); summary }).collect::<Vec<_>>(),"grants":grants.iter().map(|r|(r.get::<_,i64>(0),r.get::<_,i64>(1))).collect::<Vec<_>>()}),
     ))
 }
 #[derive(Deserialize)]
@@ -186,7 +188,10 @@ enum Change {
         name: String,
         engine: String,
         environment: String,
-        dsn: String,
+        dsn: Option<String>,
+        parameters: Option<connection_parameters::Parameters>,
+        #[serde(default)]
+        description: String,
     },
     Grant {
         account: i64,
@@ -288,11 +293,18 @@ async fn change(State(a): State<App>, h: HeaderMap, Json(v): Json<Change>) -> Re
             engine,
             environment,
             dsn,
+            parameters,
+            description,
         } => {
-            if dsn.trim().is_empty() {
+            let dsn = match (parameters, dsn) {
+                (Some(parameters), None) => parameters.to_dsn(&engine)?,
+                (None, Some(dsn)) => dsn,
+                _ => return Err(Error(StatusCode::BAD_REQUEST)),
+            };
+            if dsn.trim().is_empty() || description.chars().count() > 500 {
                 return Err(Error(StatusCode::BAD_REQUEST));
             }
-            let row=tx.query_one("INSERT INTO connections(name,engine,environment,encrypted_dsn) VALUES(trim($1),$2,$3,pgp_sym_encrypt($4,$5,'cipher-algo=aes256')) RETURNING id",&[&name,&engine,&environment,&dsn,a.key.as_ref()]).await?;
+            let row=tx.query_one("INSERT INTO connections(name,engine,environment,encrypted_dsn,description) VALUES(trim($1),$2,$3,pgp_sym_encrypt($4,$5,'cipher-algo=aes256'),trim($6)) RETURNING id",&[&name,&engine,&environment,&dsn,a.key.as_ref(),&description]).await?;
             ("connection.create", row.get(0), Some(row.get(0)))
         }
         Change::Grant {
@@ -385,6 +397,8 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .await?;
     tx.batch_execute(include_str!("../migrations/004.sql"))
         .await?;
+    tx.batch_execute(include_str!("../migrations/005.sql"))
+        .await?;
     if !tx
         .query_one("SELECT EXISTS(SELECT 1 FROM accounts WHERE admin)", &[])
         .await?
@@ -407,6 +421,8 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .route("/admin/connections/{id}", get(page))
         .route("/api/login", post(login))
         .route("/api/logout", post(logout))
+        .route("/api/me", get(profile::current))
+        .route("/api/me/password", post(profile::change))
         .route("/api/connections", get(catalog))
         .route("/api/admin/audit", get(audit::list))
         .route("/api/admin/probe", post(probe::probe))

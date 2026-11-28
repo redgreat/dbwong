@@ -75,3 +75,26 @@ dialog::backdrop{background:#09090b80;backdrop-filter:blur(3px)}
 dialog form{border:0;box-shadow:none;padding:0}
 dialog form .row-actions{justify-content:flex-end;margin-top:8px}
 @media(max-width:760px){.admin-active main{width:100%;margin-left:0}.admin-active footer{margin-left:0}.app-shell aside{margin:12px 14px 0}}
+:root{--rail:168px}
+aside button{font-size:16px}
+.app-shell footer,.admin-active footer{justify-content:center;margin-left:0;text-align:center}
+.admin-active footer{margin-left:var(--rail)}
+.icon-button{display:grid;place-items:center;width:36px;padding:7px}
+.icon-button svg{width:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.profile{position:relative;min-width:0}
+.profile>button{display:flex;gap:8px;align-items:center;max-width:48vw;overflow:hidden}
+.profile-popover{position:absolute;right:0;top:calc(100% + 8px);display:grid;gap:4px;min-width:128px;padding:5px;background:var(--surface);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 24px #0003}
+.profile-popover button{text-align:left;border-color:transparent}
+.profile-popover button:hover{background:var(--soft)}
+@media(max-width:760px){.admin-active footer{margin-left:0}}
+.app-shell:not(.signin) main{flex:1;display:flex;flex-direction:column}
+.app-shell:not(.signin) #content{flex:1;display:flex;flex-direction:column;gap:12px;min-width:0}
+.resource{flex:1;display:flex;flex-direction:column}
+.list-toolbar{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.list-search{display:flex;align-items:end;gap:8px;padding:0;border:0;box-shadow:none;background:transparent;flex:1 1 250px}
+.list-search .query{width:min(100%,300px)}
+.list-search button{flex:none}
+.list-pagination{margin-top:auto;border-top:1px solid var(--line);padding-top:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;color:var(--muted)}
+.list-pagination .row-actions{align-items:center}
+.detail-actions{margin-bottom:10px}
+#content>a.secondary{align-self:flex-start}

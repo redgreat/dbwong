@@ -120,3 +120,32 @@ call(admin, "/api/admin", {"action": "connection", "name": edit["name"], "dsn": 
 assert call(dba, "/api/connections") == []
 assert any(event["action"] == "connection.delete" for event in call(admin, "/api/admin/audit")["events"])
 print("PASS: connection deletion, grant removal, name reuse and audit")
+
+assert call(dba, "/api/me")["name"] == account["name"]
+change = {"current_password": new_password, "new_password": secrets.token_hex(16)}
+call(dba, "/api/me/password", change, 403, "https://other.invalid")
+call(dba, "/api/me/password", {**change, "current_password": password}, 403)
+call(dba, "/api/me/password", change, 204)
+call(dba, "/api/me", expected=401)
+call(dba, "/api/login", {**account, "password": new_password}, 401)
+call(dba, "/api/login", {**account, "password": change["new_password"]})
+assert any(event["action"] == "account.change_password" for event in call(admin, "/api/admin/audit")["events"])
+print("PASS: profile, current-password verification, session revocation and audit")
+
+if probe_dsn := os.environ.get("DBW_TEST_PG_DSN"):
+    from urllib.parse import unquote, urlsplit
+
+    target = urlsplit(probe_dsn)
+    params = {"host": target.hostname, "port": target.port or 5432,
+              "database": unquote(target.path[1:]), "username": unquote(target.username or ""),
+              "password": unquote(target.password or "")}
+    creation = {"action": "connection", "name": suffix + "-structured", "engine": "postgres",
+                "environment": "test", "description": "Structured test", "parameters": params}
+    call(admin, "/api/admin", {**creation, "parameters": {**params, "port": 0}}, 400)
+    call(admin, "/api/admin", creation, 204)
+    row = next(item for item in call(admin, "/api/admin")["connections"]
+               if item["name"] == creation["name"])
+    assert row["description"] == "Structured test"
+    assert "parameters" not in row and "dsn" not in row
+    assert call(admin, "/api/admin/probe", {"connection": row["id"]})["outcome"] == "probe.ok"
+    print("PASS: structured PostgreSQL creation, description, validation and probe")

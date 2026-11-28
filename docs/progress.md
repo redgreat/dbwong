@@ -53,3 +53,7 @@ GitHub Release v0.1.0 触发 Actions 运行 46025566782，将镜像发布到 GHC
 ### M1 管理操作审计
 
 Admin 通过独立菜单读取管理变更与 PostgreSQL 探测记录。接口每页返回 25 条，以事件 ID 向前翻页，仅管理员可查询。会话、授权和审计继续使用 PostgreSQL。当前单实例没有需要 Redis 承载的队列或跨实例缓存。目标数据库 Redis 的驱动属于另一项工作。其余引擎探测、内置工具调度和审计中断验收仍待完成。
+
+### M1 新增连接参数
+
+Admin 新增连接填写名称、引擎、主机、端口、默认库、用户名、密码、环境和描述。Redis 默认库使用编号。字段参考 db_mcp_server 的 frontend/src/routes/(app)/connections/+page.svelte；协议转换和加密保存由 dbwong 完成。已有连接可继续用原连接串，编辑留空保留原凭据。
