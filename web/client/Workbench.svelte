@@ -28,7 +28,7 @@
     const tab = tabs[tabs.length - 1];
     activeId = id;
     try { tab.capabilities = await api('/api/connections/capabilities', {connection:connection.id}); }
-    catch (error) { tab.error = error.message; }
+    catch (error) { report(error.message,true); }
     finally { tab.loading = false; }
   }
 
@@ -67,7 +67,7 @@
     tab.result = null;
     tab.error = '';
     try { tab.result = await api('/api/connections/query', {connection:tab.connection.id,sql,mode:explain ? 'read' : tab.mode,run_id:tab.runId,explain,script,schema:tab.object?.schema}); }
-    catch (error) { tab.error = error.status === 410 ? '查询已取消。' : error.status === 412 ? '工作台已断开本次查询，SQL Server 未确认执行已停止。' : error.status === 422 ? '数据库拒绝查询或无法建立连接' : error.message; }
+    catch (error) { report(error.status === 410 ? '查询已取消。' : error.status === 412 ? '工作台已断开本次查询，SQL Server 未确认执行已停止。' : error.status === 422 ? '数据库拒绝查询或无法建立连接' : error.message, error.status !== 410); }
     finally { tab.running = false; }
   }
   async function transaction(tab, command, sql) {

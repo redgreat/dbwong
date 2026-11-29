@@ -1,4 +1,4 @@
-export const menus = { connections: '连接管理', accounts: '账号管理', groups: '连接分组', sources: '来源管控', scripts: '脚本管理', tools: '工具管理', settings: '会话设置', audit: '操作审计' };
+export const menus = { connections: '连接管理', accounts: '账号管理', groups: '连接分组', sources: '来源管控', scripts: '脚本管理', settings: '会话设置', audit: '审计日志', releases: '发布审核' };
 
 export const levels = {read:'只读',write:'读写',ddl:'全部（含 DDL）'};
 

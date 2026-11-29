@@ -3,6 +3,11 @@
   import AdminWorkspace from './admin/AdminWorkspace.svelte';
   import PasswordDialog from './shared/components/PasswordDialog.svelte';
   import AdminDialog from './admin/AdminDialog.svelte';
+  import Toast from './shared/components/Toast.svelte';
+  import AuditPage from './admin/pages/AuditPage.svelte';
+  import ReleasesPage from './admin/pages/ReleasesPage.svelte';
+  import PersonalScripts from './client/PersonalScripts.svelte';
+  import PersonalConnections from './client/PersonalConnections.svelte';
   import Workbench from './client/Workbench.svelte';
   import databaseIcon from './shared/database.svg?inline';
   import { api } from './shared/api.js';
@@ -13,33 +18,42 @@
   let data = $state(null);
   let dark = $state(false);
   let ready = $state(false);
-  let message = $state('');
+  let notices = $state([]);
+  let sequence = 0;
+  const personalMenus = {workbench:'我的工作台', connections:'我的连接', scripts:'我的脚本', audit:'审计日志', releases:'发布审核'};
+  const personalHash = location.hash.slice(1);
+  let personalView = $state(Object.hasOwn(personalMenus,personalHash) ? personalHash : 'workbench');
   let modal = $state(null);
   let toolRevision = $state(0);
-  function report(text) { message = text; }
+  function report(text, error = false) {
+    if (!text) return;
+    const id = ++sequence;
+    notices = [...notices.slice(-3), {id, text, error}];
+    setTimeout(() => { notices = notices.filter(item => item.id !== id); }, 4500);
+  }
   function open(action, row = null) { profileOpen = false; modal = {action, row}; }
   function close() { modal = null; }
   async function saved() {
     modal = null;
-    message = '操作已保存';
+    report('操作已保存');
     try { await refresh(); }
-    catch { message = '已保存，刷新列表失败。请重新加载页面。'; }
+    catch { report('已保存，刷新列表失败。请重新加载页面。', true); }
   }
   let busy = $state(false);
   const year = new Date().getFullYear();
   let username = $state('');
   let drawerOpen = $state(localStorage.getItem('dbwong-drawer') === 'open');
   let profileOpen = $state(false);
-  let pageTitle = $derived(!ready ? '正在加载…' : !data ? (admin ? '管理后台登录' : '登录工作台') : !admin ? '我的工作台' : detailId ? '连接详情' : menus[view]);
+  let pageTitle = $derived(!ready ? '正在加载…' : !data ? (admin ? '管理后台登录' : '登录工作台') : !admin ? personalMenus[personalView] : detailId ? '连接详情' : menus[view]);
 
   function toggleDrawer() {
     drawerOpen = !drawerOpen;
     localStorage.setItem('dbwong-drawer', drawerOpen ? 'open' : 'closed');
   }
   async function refresh() {
-    const [result, profile] = await Promise.all([
-      api(admin ? '/api/admin' : '/api/connections'), api('/api/me')
-    ]);
+    const profile = await api('/api/me');
+    if (admin && !profile.admin) { location.replace('/'); return; }
+    const result = await api(admin ? '/api/admin' : '/api/connections');
     username = profile.name;
     data = admin ? result : {connections: result};
   }
@@ -47,14 +61,18 @@
   async function refreshPage() {
     refreshing = true;
     try { await refresh(); }
-    catch (error) { message = error.message; }
+    catch (error) { report(error.message, true); }
     finally { refreshing = false; }
   }
   function navigate(next) {
     if (detailId) { location.assign('/admin#' + next); return; }
     view = next;
-    message = '';
     history.replaceState(null, '', '/admin#' + next);
+  }
+  function syncView() {
+    const key = location.hash.slice(1);
+    if (admin && Object.hasOwn(menus,key)) view = key;
+    if (!admin) personalView = Object.hasOwn(personalMenus,key) ? key : 'workbench';
   }
   function toggleTheme() {
     dark = !dark;
@@ -67,21 +85,19 @@
     try {
       await api('/api/login', Object.fromEntries(new FormData(event.currentTarget)));
       await refresh();
-      message = '';
-    } catch (error) { message = error.message; }
+    } catch (error) { report(error.message, true); }
     finally { busy = false; }
   }
   async function logout() {
     try { await api('/api/logout', {}); location.reload(); }
-    catch (error) { message = error.message; }
+    catch (error) { report(error.message, true); }
   }
   onMount(() => {
     dark = localStorage.getItem('dbwong-theme') === 'dark';
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    const hash = location.hash.slice(1);
-    if (Object.hasOwn(menus, hash)) view = hash;
+    syncView();
     refresh()
-      .catch(error => { if (error.status !== 401) message = error.message; })
+      .catch(error => { if (error.status !== 401) report(error.message, true); })
       .finally(() => { ready = true; });
   });
 </script>
@@ -90,7 +106,7 @@
   <title>{pageTitle}</title>
   <link rel="icon" type="image/svg+xml" href={databaseIcon}>
 </svelte:head>
-<svelte:window onclick={() => { profileOpen = false; }} onkeydown={(event) => { if (event.key === 'Escape') profileOpen = false; }} />
+<svelte:window onhashchange={syncView} onclick={() => { profileOpen = false; }} onkeydown={(event) => { if (event.key === 'Escape') profileOpen = false; }} />
 <header>
   {#if admin && data}
     <button class="icon-button" type="button" aria-label={drawerOpen ? '收起导航' : '展开导航'} aria-expanded={drawerOpen} onclick={toggleDrawer}>
@@ -127,7 +143,13 @@
   {/if}
   <main>
     <h1>{pageTitle}</h1>
-    {#if message}<p id="message" role="status">{message}</p>{/if}
+    {#if data && !admin}
+      <nav class="personal-nav" aria-label="工作台导航">
+        {#each Object.entries(personalMenus) as [key,name]}
+          <button class="secondary" aria-pressed={personalView === key} onclick={() => { personalView = key; history.replaceState(null, '', key === 'workbench' ? '/' : '/#' + key); }}>{name}</button>
+        {/each}
+      </nav>
+    {/if}
     {#if ready && !data}
       <form id="login" onsubmit={login}>
         <label>账号<input name="name" required autocomplete="username"></label>
@@ -140,6 +162,14 @@
           {#key view}
             <AdminWorkspace {data} {view} {detailId} {open} {refreshPage} {refreshing} {report} {toolRevision} />
           {/key}
+        {:else if personalView === 'connections'}
+          <PersonalConnections connections={data.connections} {refreshPage} {refreshing} />
+        {:else if personalView === 'scripts'}
+          <PersonalScripts {report} />
+        {:else if personalView === 'audit'}
+          <AuditPage {report} />
+        {:else if personalView === 'releases'}
+          <ReleasesPage {report} />
         {:else}
           <Workbench {data} {refreshPage} {refreshing} {report} />
         {/if}
@@ -150,8 +180,14 @@
 </div>
 
 
+<Toast {notices} />
+
 {#if modal?.action === 'change_password'}
   <PasswordDialog onClose={close} />
 {:else if modal}
-  <AdminDialog {modal} {data} onClose={close} onSaved={saved} onToolChange={() => { toolRevision += 1; }} />
+  <AdminDialog {modal} {data} onClose={close} onSaved={saved} {report} onToolChange={() => { toolRevision += 1; }} />
 {/if}
+
+<style>
+  .personal-nav { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+</style>

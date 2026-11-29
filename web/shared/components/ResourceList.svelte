@@ -1,7 +1,7 @@
 <script>
   let {
     title, rows, columns, actions, create, refresh, refreshing = false,
-    query = $bindable(''), extra, more, empty = '暂无记录'
+    query = $bindable(''), extra, toolbar, more, empty = '暂无记录'
   } = $props();
 
   const pageSize = 10;
@@ -26,6 +26,7 @@
       <button type="submit">搜索</button>
     </form>
     <div class="row-actions">
+      {@render toolbar?.()}
       {#if refresh}<button class="secondary" type="button" disabled={refreshing} onclick={refresh}>刷新</button>{/if}
       {#if create}<button type="button" onclick={create}>新增</button>{/if}
     </div>

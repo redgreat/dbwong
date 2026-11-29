@@ -105,6 +105,19 @@ pub async fn handle(
         }
     })
     .await;
+    if let Ok(Ok(value)) = &result {
+        if let Some(sql) = value
+            .get("sql")
+            .and_then(Value::as_str)
+            .filter(|_| value.get("affected").is_some())
+        {
+            db.execute(
+                "INSERT INTO query_histories(account_id,connection_id,encrypted_statement,mode,status,request_id,createduser)
+                 VALUES($1,$2,pgp_sym_encrypt($3,$4,'cipher-algo=aes256'),'write','ok',$5,$1::char(12)::text)",
+                &[&actor, &input.connection, &sql, app.key.as_ref(), &request],
+            ).await?;
+        }
+    }
     let status = match &result {
         Ok(Ok(_)) => "query.ok",
         Ok(Err(_)) => "query.failed",

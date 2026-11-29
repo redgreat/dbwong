@@ -5,6 +5,7 @@ pub mod metadata;
 pub mod nosql;
 pub mod portable_table;
 pub mod query;
+pub mod releases;
 pub mod scripts;
 pub mod table;
 pub mod tools;

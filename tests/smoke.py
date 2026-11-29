@@ -147,7 +147,21 @@ if probe_dsn := os.environ.get("DBW_TEST_PG_DSN"):
                if item["name"] == creation["name"])
     assert row["description"] == "Structured test"
     assert "parameters" not in row and "dsn" not in row
+    fields_url = f"/api/admin/connections/{row['id']}/fields"
+    call(dba, fields_url, expected=403)
+    assert call(admin, fields_url) == {key: value for key, value in params.items() if key != "password"}
+    call(admin, "/api/admin", {"action":"edit_connection","id":row["id"],"name":row["name"],
+                              "environment":"test","enabled":True,"description":"Updated structure",
+                              "parameters":{**params,"password":""}}, 204)
+    assert next(item for item in call(admin,"/api/admin")["connections"] if item["id"] == row["id"])["description"] == "Updated structure"
     assert call(admin, "/api/admin/probe", {"connection": row["id"]})["outcome"] == "probe.ok"
+    change_engine = {"action":"edit_connection","id":row["id"],"name":row["name"],
+                     "environment":"test","enabled":True,"engine":"redis"}
+    call(admin, "/api/admin", change_engine, 400)
+    call(admin, "/api/admin", {**change_engine,"parameters":{"host":"127.0.0.1","port":6379,
+                              "database":"0","username":"","password":""}}, 204)
+    assert call(admin, fields_url)["database"] == "0"
+    call(admin, "/api/admin", {**change_engine,"engine":"postgres","parameters":params}, 204)
     print("PASS: structured PostgreSQL creation, description, validation and probe")
 
 row = next(item for item in call(admin, "/api/admin")["connections"] if item["name"] == edit["name"])
@@ -166,20 +180,28 @@ assert all(item[1] != group_id for item in call(admin, "/api/admin")["group_gran
 print("PASS: group authorization, live membership changes, and deletion")
 
 source_id = row["id"]
-source_policy = {"connection": source_id, "networks": ["198.51.100.0/24"]}
+source_policy = {"account": grant["account"], "networks": ["198.51.100.0/24"]}
 source_route = "/api/admin/sources"
 call(dba, source_route, source_policy, 403)
 call(admin, source_route, {**source_policy, "networks": ["bad-address"]}, 400)
 call(admin, source_route, source_policy, 204)
 call(admin, "/api/admin", {"action": "grant", "account": grant["account"],
                            "connection": source_id, "allow": True}, 204)
+other = browser()
+other_account = {"name": suffix + "-other", "password": password}
+call(admin, "/api/admin", {"action": "account", **other_account}, 204)
+other_id = next(row["id"] for row in call(admin, "/api/admin")["accounts"]
+                if row["name"] == other_account["name"])
+call(admin, "/api/admin", {**grant, "account": other_id, "connection": source_id, "allow": True}, 204)
+call(other, "/api/login", other_account)
+assert any(item["id"] == source_id for item in call(other, "/api/connections"))
 assert call(dba, "/api/connections", extra_headers={"X-Dbwong-Client-IP": "198.51.100.1",
                                                      "X-Forwarded-For": "198.51.100.1"}) == []
 assert call(admin, source_route, extra_headers={"X-Dbwong-Client-IP": "198.51.100.1"})["ip"] == "127.0.0.1"
 call(admin, source_route, {**source_policy, "networks": ["127.0.0.0/8", "2001:db8::/32"]}, 204)
 assert any(item["id"] == source_id for item in call(dba, "/api/connections"))
-assert any(event["action"] == "connection.sources" for event in call(admin, "/api/admin/audit")["events"])
-print("PASS: connection allowlist, CIDR validation, untrusted spoofed headers and audit")
+assert any(event["action"] == "account.sources" for event in call(admin, "/api/admin/audit")["events"])
+print("PASS: account allowlist, CIDR validation, untrusted spoofed headers and audit")
 
 draft = {"title": "initial", "engine": "postgres", "body": "SELECT 1"}
 saved = call(dba, "/api/scripts", draft)
@@ -198,6 +220,19 @@ call(dba, "/api/scripts", update, 409)
 assert call(dba, revision_url)["title"] == "initial"
 assert any(event["action"] == "script.inspect" for event in call(admin, "/api/admin/audit")["events"])
 print("PASS: private scripts, immutable revisions, update conflict and admin inspection audit")
+release = call(dba, "/api/releases", {"script": script_id, "revision": 1})
+release_url = "/api/releases/" + release["id"]
+assert call(dba, release_url)["body"] == "SELECT 1"
+call(other, release_url, expected=404)
+assert call(other, "/api/releases")["entries"] == []
+call(dba, release_url + "/ai", {}, 403)
+assert any(row["id"] == release["id"] for row in call(dba, "/api/releases")["entries"])
+call(dba, release_url, {"approved":True,"note":"unauthorized"}, 403)
+call(admin, release_url, {"approved":True,"note":"reviewed"}, 204)
+assert next(row for row in call(dba, "/api/releases")["entries"] if row["id"] == release["id"])["status"] == "approved"
+assert all(event["actor"] == call(dba, "/api/me")["name"] for event in call(dba, "/api/audit")["events"])
+print("PASS: release submission, immutable review body, admin-only decisions and personal audit")
+
 
 if probe_dsn:
     target_row = next(item for item in call(admin, "/api/admin")["connections"]
@@ -216,9 +251,9 @@ if probe_dsn:
     sql("SELECT 1; SELECT 2", 422)
     sql("DELETE FROM accounts", 400)
     sql("WITH changed AS (DELETE FROM accounts RETURNING id) SELECT id FROM changed", 422)
-    call(admin, source_route, {"connection": query_id, "networks": ["198.51.100.0/24"]}, 204)
+    call(admin, source_route, {"account": grant["account"], "networks": ["198.51.100.0/24"]}, 204)
     sql("SELECT 1", 403, extra_headers={"X-Dbwong-Client-IP": "198.51.100.1"})
-    call(admin, source_route, {"connection": query_id, "networks": []}, 204)
+    call(admin, source_route, {"account": grant["account"], "networks": []}, 204)
     call(admin, "/api/admin", {**query_grant, "allow": False}, 204)
     sql("SELECT 1", 403)
     assert any(event["action"] == "query.ok" and event["subject"] == result["request"]
@@ -283,7 +318,7 @@ if os.environ.get("DBW_TEST_AUDIT_FAULTS") == "1":
                 WHERE n.nspname='public' AND c.relkind='r' GROUP BY c.oid,c.relname
             """)
             tables = cur.fetchall()
-            assert len(tables) == 13
+            assert len(tables) == 14
             for table, comment, columns, all_commented in tables:
                 assert comment and all_commented, table
                 assert {"id","createduser","createdat","updateduser","updatedat","deleted"} <= set(columns)
@@ -297,7 +332,7 @@ if os.environ.get("DBW_TEST_AUDIT_FAULTS") == "1":
             cur.execute("SELECT deleted,updatedat FROM connections WHERE id=%s", (connection_id,))
             deleted, updated = cur.fetchone()
             assert deleted and updated
-        print("PASS: V0000 schema, comments, sequences, soft deletion and update trigger")
+        print("PASS: V0002 schema, comments, sequences, soft deletion and update triggers")
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         listener.settimeout(0.25)
@@ -396,6 +431,8 @@ if probe_dsn:
     assert call(admin, "/api/connections/history")["entries"] == []
     history = call(dba, "/api/connections/history")["entries"]
     assert any(item["sql"] == f"DROP TABLE {ident}" and item["status"] == "ok" for item in history)
+    assert any(event["sql"] == f"DROP TABLE {ident}" for event in call(admin, "/api/audit")["events"])
+    assert all(event["sql"] is None for event in call(other, "/api/audit")["events"])
     assert any(item["status"] == "denied" and item["connection"] == prod_id for item in history)
     call(admin, "/api/admin", {**query_grant,"allow":False}, 204)
     call(dba, meta, {"kind":"namespaces","connection":query_id}, 403)

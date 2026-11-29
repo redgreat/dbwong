@@ -22,7 +22,7 @@ pub fn address(app: &App, peer: IpAddr, headers: &HeaderMap) -> Option<String> {
 
 #[derive(Deserialize)]
 pub struct SourcePolicy {
-    connection: String,
+    account: String,
     networks: Vec<String>,
 }
 
@@ -39,8 +39,8 @@ pub async fn save(
     let actor = identity(&db, &headers, true).await?;
     let tx = db.transaction().await?;
     let count = tx.execute(
-        "UPDATE connections SET source_allowlist=ARRAY(SELECT DISTINCT value::cidr FROM unnest($2::text[]) AS value)
-         WHERE id=$1 AND deleted IS FALSE", &[&input.connection,&input.networks]
+        "UPDATE accounts SET source_allowlist=ARRAY(SELECT DISTINCT value::cidr FROM unnest($2::text[]) AS value)
+         WHERE id=$1 AND deleted IS FALSE", &[&input.account,&input.networks]
     ).await.map_err(|error| {
         if error.code() == Some(&tokio_postgres::error::SqlState::INVALID_TEXT_REPRESENTATION) {
             Error(StatusCode::BAD_REQUEST)
@@ -49,8 +49,8 @@ pub async fn save(
     if count == 0 {
         return Err(Error(StatusCode::NOT_FOUND));
     }
-    tx.execute("INSERT INTO admin_events(actor_id,action,subject,connection_id) VALUES($1,'connection.sources',$2::char(12)::text,$2)",
-        &[&actor,&input.connection]).await?;
+    tx.execute("INSERT INTO admin_events(actor_id,action,subject) VALUES($1,'account.sources',$2::char(12)::text)",
+        &[&actor,&input.account]).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

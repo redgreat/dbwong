@@ -14,23 +14,22 @@
     busy = true;
     try {
       const result = await api('/api/admin/probe', {connection:row.id});
-      report(({'probe.ok':'已连接，查询成功','probe.failed':'连接或认证失败','probe.timeout':'连接测试超时'})[result.outcome]);
-    } catch (error) { report(error.message); }
+      report(({'probe.ok':'已连接，查询成功','probe.failed':'连接或认证失败','probe.timeout':'连接测试超时'})[result.outcome], result.outcome !== 'probe.ok');
+    } catch (error) { report(error.message, true); }
     finally { busy = false; }
   }
 </script>
 
 {#if detailId}
-  <a class="secondary" href="/admin#connections">返回连接列表</a>
   {#if selected}
     <ResourceList title="连接详情" bind:query
       rows={rows([{cells:['名称',selected.name]},{cells:['编号',selected.id]},{cells:['引擎',selected.engine]},
         {cells:['环境',environment(selected.environment)]},{cells:['状态',status(selected.enabled)]},
         {cells:['描述',selected.description || '—']}], query)}
-      columns={['字段','内容']} refresh={refreshPage} {refreshing} extra={detailActions} />
-  {:else}<section class="detail">此连接不存在或已删除。</section>{/if}
+      columns={['字段','内容']} refresh={refreshPage} {refreshing} toolbar={detailActions} />
+  {:else}<section class="detail">此连接不存在或已删除。 <a class="secondary" href="/admin#connections">返回列表</a></section>{/if}
 {:else}
-  <ResourceList refresh={refreshPage} {refreshing} title="数据库连接" bind:query
+  <ResourceList refresh={refreshPage} {refreshing} title="连接管理" bind:query
     rows={rows(connectionRows, query)} columns={['名称','引擎','环境','状态']}
     actions={connectionActions} create={() => open('connection')} />
 {/if}
@@ -40,8 +39,7 @@
   <button class="secondary destructive" onclick={() => open('delete_connection', row)}>删除</button>
 {/snippet}
 {#snippet detailActions()}
-  <div class="row-actions detail-actions">
+  <a class="secondary" href="/admin#connections">返回列表</a>
     <button class="secondary" onclick={() => open('edit_connection', selected)}>编辑</button>
     <button class="secondary" disabled={!selected.enabled || busy} onclick={() => probe(selected)}>测试连接</button>
-  </div>
 {/snippet}

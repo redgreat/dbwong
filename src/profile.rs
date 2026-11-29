@@ -11,13 +11,12 @@ use serde_json::json;
 pub async fn current(State(app): State<App>, headers: HeaderMap) -> Result<impl IntoResponse> {
     let db = app.db().await?;
     let id = identity(&db, &headers, false).await?;
-    let name: String = db
-        .query_one("SELECT name FROM accounts WHERE id=$1", &[&id])
-        .await?
-        .get(0);
+    let row = db
+        .query_one("SELECT name,admin FROM accounts WHERE id=$1", &[&id])
+        .await?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({ "name": name })),
+        Json(json!({ "name": row.get::<_, String>(0), "admin": row.get::<_, bool>(1) })),
     ))
 }
 

@@ -34,13 +34,13 @@
 
 {#if scriptDetail}
   <section>
-    <div class="panel-heading"><h2>{scriptDetail.title} · v{scriptDetail.revision}</h2><button class="secondary" onclick={() => {scriptDetail=null}}>返回列表</button></div>
-    <p>{scriptDetail.row.owner} · {scriptDetail.engine}</p>
-    <pre class="script-body">{scriptDetail.body}</pre>
-    <div class="row-actions">
+    <div class="panel-heading"><h2>{scriptDetail.title} · v{scriptDetail.revision}</h2><div class="row-actions"><button class="secondary" onclick={() => {scriptDetail=null}}>返回列表</button>
+
       <button class="secondary" disabled={scriptLoading || scriptDetail.revision <= 1} onclick={() => inspectScript(scriptDetail.row, scriptDetail.revision - 1)}>上一版本</button>
       <button class="secondary" disabled={scriptLoading || scriptDetail.revision >= scriptDetail.row.revision} onclick={() => inspectScript(scriptDetail.row, scriptDetail.revision + 1)}>下一版本</button>
-    </div>
+    </div></div>
+    <p>{scriptDetail.row.owner} · {scriptDetail.engine}</p>
+    <pre class="script-body">{scriptDetail.body}</pre>
   </section>
 {:else}
   <ResourceList title="脚本管理" bind:query refresh={() => loadScripts()} refreshing={scriptLoading}

@@ -1,7 +1,7 @@
 use crate::{App, Error, Result, identity};
 use axum::{
     Json,
-    extract::{ConnectInfo, State},
+    extract::{ConnectInfo, Query, State},
     http::{HeaderMap, StatusCode},
 };
 use serde::Deserialize;
@@ -90,14 +90,23 @@ pub struct Grant {
     allow: bool,
 }
 
-pub async fn list(State(app): State<App>, headers: HeaderMap) -> Result<Json<Value>> {
+#[derive(Deserialize)]
+pub struct GrantFilter {
+    account: Option<String>,
+}
+
+pub async fn list(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(filter): Query<GrantFilter>,
+) -> Result<Json<Value>> {
     let db = app.db().await?;
     identity(&db, &headers, true).await?;
     let rows = db
         .query(
             "SELECT t.account_id,t.connection_id,t.tool FROM account_tool_grants t
-        JOIN connections c ON c.id=t.connection_id WHERE c.deleted IS FALSE AND NOT t.deleted ORDER BY 1,2,3",
-            &[],
+        JOIN connections c ON c.id=t.connection_id WHERE c.deleted IS FALSE AND NOT t.deleted AND ($1::char(12) IS NULL OR t.account_id=$1) ORDER BY 1,2,3",
+            &[&filter.account],
         )
         .await?;
     Ok(Json(json!(rows.iter().map(|r| json!({

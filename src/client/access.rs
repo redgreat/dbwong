@@ -42,7 +42,8 @@ pub async fn target(
           AND ($5::text IS NULL OR EXISTS (
             SELECT 1 FROM account_tool_grants t WHERE NOT t.deleted AND t.account_id=$1
               AND t.connection_id=c.id AND t.tool=$5))
-          AND (cardinality(c.source_allowlist)=0 OR $3::text::inet <<= ANY(c.source_allowlist))"
+          AND EXISTS (SELECT 1 FROM accounts a WHERE a.id=$1 AND NOT a.deleted AND a.enabled
+            AND (cardinality(a.source_allowlist)=0 OR $3::text::inet <<= ANY(a.source_allowlist)))"
     );
     Ok(db
         .query_opt(&statement, &[&account, &connection, source, &key, &tool])

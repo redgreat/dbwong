@@ -179,6 +179,7 @@ pub async fn read(
         input.explain,
         input.script,
         input.schema.as_deref(),
+        Some(&history),
     )
     .await;
     let db = app.db().await?;
@@ -196,7 +197,7 @@ pub async fn read(
         .ok()
         .and_then(|Json(value)| value.get("request"))
         .and_then(Value::as_str);
-    db.execute("UPDATE query_histories SET status=$1,request_id=$2,updateduser=$3 WHERE id=$4 AND account_id=$3::varchar::char(12)",
+    db.execute("UPDATE query_histories SET status=$1,request_id=coalesce($2,request_id),updateduser=$3 WHERE id=$4 AND account_id=$3::varchar::char(12)",
         &[&status,&request,&actor,&history]).await?;
     result
 }
@@ -223,6 +224,7 @@ pub async fn execute(
         false,
         false,
         None,
+        None,
     )
     .await
 }
@@ -240,6 +242,7 @@ async fn execute_mode(
     explain: bool,
     script: bool,
     schema: Option<&str>,
+    history: Option<&str>,
 ) -> Result<Json<Value>> {
     app.same_origin(&headers)?;
     let sql = if script { sql } else { sql.trim() };
@@ -363,6 +366,17 @@ async fn execute_mode(
         "INSERT INTO admin_events(actor_id,action,subject,connection_id) VALUES($1,$3,$2::char(12)::text,$2) RETURNING id",
         &[&actor,&connection,&begin],
     ).await?.get(0);
+    if let Some(history) = history {
+        db.execute(
+            "UPDATE query_histories SET request_id=$1 WHERE id=$2 AND account_id=$3",
+            &[&start, &history, &actor],
+        )
+        .await?;
+    } else if tool == Some("read_query") {
+        db.execute("INSERT INTO query_histories(account_id,connection_id,encrypted_statement,mode,request_id,createduser)
+            VALUES($1,$2,pgp_sym_encrypt($3,$4,'cipher-algo=aes256'),'read',$5,$1::char(12)::text)",
+            &[&actor,&connection,&sql,app.key.as_ref(),&start]).await?;
+    }
     let dsn: String = row.get(1);
     if let Some(batch) = batch {
         let lines: Vec<_> = batch.iter().map(|(_, _, line)| *line).collect();
@@ -494,6 +508,17 @@ async fn execute_mode(
         &[&actor, &action, &start, &connection],
     )
     .await?;
+    if tool == Some("read_query") {
+        let status = action
+            .split_once('.')
+            .map(|(_, status)| status)
+            .unwrap_or("failed");
+        db.execute(
+            "UPDATE query_histories SET status=$1 WHERE request_id=$2 AND account_id=$3",
+            &[&status, &start, &actor],
+        )
+        .await?;
+    }
     match result {
         Ok(Ok((columns, types, rows, truncated, affected))) => Ok(Json(
             json!({"request":start,"columns":columns,"types":types,"rows":rows,"truncated":truncated,"affected":affected,"elapsed_ms":began.elapsed().as_millis()}),

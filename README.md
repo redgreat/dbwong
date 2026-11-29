@@ -36,3 +36,10 @@ Admin 在线维护 DBA 账号、业务库连接、读取授权及新会话有效
 ## Windows 桌面客户端
 
 从 [GitHub Releases](https://github.com/redgreat/dbwong/releases) 下载 `client-v*` 发行版中的 `dbwong-client-windows-x64.msi`。需要 Microsoft Edge WebView2 Runtime。安装后从开始菜单进入工作台，使用同一个服务账号登录。客户端在打开时检查更新，也可以从开始菜单手动检查。下载安装前核对 GitHub 发布资产的体积和 SHA-256。服务端镜像使用 `v*` 标签，客户端使用 `client-v*` 标签。
+
+
+### 账号来源和发布审核
+
+账号白名单应用于连接目录、工作台请求和内部工具调用。直连使用 socket 对端地址。通过 Caddy 部署时，服务端配置 `trusted_proxies`，由 Caddy 在反向代理请求中覆盖 `X-Dbwong-Client-IP`。V0002 遇到仍启用的旧连接白名单时停止迁移，避免无声放宽现有访问。
+
+发布审核固定提交的脚本版本。提交者可查看自己的审核单，管理员可处理审核单。可选模型通过服务环境变量 `DBW_REVIEW_AI_URL`（HTTPS 聊天完成接口）、`DBW_REVIEW_AI_MODEL` 和 `DBW_REVIEW_AI_TOKEN` 配置。管理员点击运行 AI 审核时，系统才会将该版本的 SQL 发给配置的模型。人工审核与模型建议分别保存，审核通过不会执行 SQL。

@@ -133,11 +133,32 @@ async fn catalog(
     let db = a.db().await?;
     let id = identity(&db, &h, false).await?;
     let source = admin::sources::address(&a, peer.ip(), &h);
-    let rows=db.query("SELECT c.id,c.name,c.engine,c.environment FROM connections c WHERE c.deleted IS FALSE AND c.enabled AND (cardinality(c.source_allowlist)=0 OR $2::text::inet <<= ANY(c.source_allowlist)) AND (EXISTS (SELECT 1 FROM connection_read_grants g WHERE NOT g.deleted AND g.connection_id=c.id AND g.account_id=$1) OR EXISTS (SELECT 1 FROM account_group_grants g JOIN connection_group_members m USING(group_id) WHERE NOT g.deleted AND NOT m.deleted AND m.connection_id=c.id AND g.account_id=$1)) ORDER BY c.name",&[&id,&source]).await?;
+    let rows=db.query("SELECT c.id,c.name,c.engine,c.environment FROM connections c WHERE c.deleted IS FALSE AND c.enabled AND EXISTS (SELECT 1 FROM accounts a WHERE a.id=$1 AND (cardinality(a.source_allowlist)=0 OR $2::text::inet <<= ANY(a.source_allowlist))) AND (EXISTS (SELECT 1 FROM connection_read_grants g WHERE NOT g.deleted AND g.connection_id=c.id AND g.account_id=$1) OR EXISTS (SELECT 1 FROM account_group_grants g JOIN connection_group_members m USING(group_id) WHERE NOT g.deleted AND NOT m.deleted AND m.connection_id=c.id AND g.account_id=$1)) ORDER BY c.name",&[&id,&source]).await?;
     Ok(Json(json!(rows.iter().map(connection).collect::<Vec<_>>())))
 }
 fn connection(r: &tokio_postgres::Row) -> Value {
     json!({"id":r.get::<_,String>(0),"name":r.get::<_,String>(1),"engine":r.get::<_,String>(2),"environment":r.get::<_,String>(3)})
+}
+async fn connection_fields(
+    State(app): State<App>,
+    h: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Result<Response> {
+    let db = app.db().await?;
+    identity(&db, &h, true).await?;
+    let row = db
+        .query_opt(
+            "SELECT pgp_sym_decrypt(encrypted_dsn,$2) FROM connections WHERE id=$1 AND NOT deleted",
+            &[&id, app.key.as_ref()],
+        )
+        .await?
+        .ok_or(Error(StatusCode::NOT_FOUND))?;
+    let dsn: String = row.get(0);
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(connection_parameters::display_fields(&dsn)),
+    )
+        .into_response())
 }
 async fn overview(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     let db = a.db().await?;
@@ -151,13 +172,13 @@ async fn overview(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>> {
         .get(0);
     let accounts = db
         .query(
-            "SELECT id,name,admin,enabled FROM accounts WHERE NOT deleted ORDER BY name",
+            "SELECT id,name,admin,enabled,ARRAY(SELECT net::text FROM unnest(source_allowlist) net ORDER BY net) FROM accounts WHERE NOT deleted ORDER BY name",
             &[],
         )
         .await?;
     let connections = db
         .query(
-            "SELECT id,name,engine,environment,enabled,description,ARRAY(SELECT net::text FROM unnest(source_allowlist) AS net ORDER BY net) FROM connections WHERE deleted IS FALSE ORDER BY name",
+            "SELECT id,name,engine,environment,enabled,description FROM connections WHERE deleted IS FALSE ORDER BY name",
             &[],
         )
         .await?;
@@ -178,7 +199,7 @@ async fn overview(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>> {
         )
         .await?;
     Ok(Json(
-        json!({"session_hours":session_hours,"accounts":accounts.iter().map(|r|json!({"id":r.get::<_,String>(0),"name":r.get::<_,String>(1),"admin":r.get::<_,bool>(2),"enabled":r.get::<_,bool>(3)})).collect::<Vec<_>>(),"connections":connections.iter().map(|r| { let mut summary=connection(r); summary["enabled"]=json!(r.get::<_,bool>(4)); summary["description"]=json!(r.get::<_,String>(5)); summary["sources"]=json!(r.get::<_,Vec<String>>(6)); summary }).collect::<Vec<_>>(),"grants":grants.iter().map(|r|(r.get::<_,String>(0),r.get::<_,String>(1),r.get::<_,String>(2))).collect::<Vec<_>>(),"groups":groups.iter().map(|r|json!({"id":r.get::<_,String>(0),"name":r.get::<_,String>(1),"members":r.get::<_,Vec<String>>(2)})).collect::<Vec<_>>(),"group_grants":group_grants.iter().map(|r|(r.get::<_,String>(0),r.get::<_,String>(1),r.get::<_,String>(2))).collect::<Vec<_>>()}),
+        json!({"session_hours":session_hours,"accounts":accounts.iter().map(|r|json!({"id":r.get::<_,String>(0),"name":r.get::<_,String>(1),"admin":r.get::<_,bool>(2),"enabled":r.get::<_,bool>(3),"sources":r.get::<_,Vec<String>>(4)})).collect::<Vec<_>>(),"connections":connections.iter().map(|r| { let mut summary=connection(r); summary["enabled"]=json!(r.get::<_,bool>(4)); summary["description"]=json!(r.get::<_,String>(5)); summary }).collect::<Vec<_>>(),"grants":grants.iter().map(|r|(r.get::<_,String>(0),r.get::<_,String>(1),r.get::<_,String>(2))).collect::<Vec<_>>(),"groups":groups.iter().map(|r|json!({"id":r.get::<_,String>(0),"name":r.get::<_,String>(1),"members":r.get::<_,Vec<String>>(2)})).collect::<Vec<_>>(),"group_grants":group_grants.iter().map(|r|(r.get::<_,String>(0),r.get::<_,String>(1),r.get::<_,String>(2))).collect::<Vec<_>>()}),
     ))
 }
 #[derive(Deserialize)]
@@ -203,9 +224,12 @@ enum Change {
     EditConnection {
         id: String,
         name: String,
+        engine: Option<String>,
         environment: String,
         enabled: bool,
         dsn: Option<String>,
+        parameters: Option<connection_parameters::Parameters>,
+        description: Option<String>,
     },
     AccountStatus {
         account: String,
@@ -421,20 +445,55 @@ async fn change(State(a): State<App>, h: HeaderMap, Json(v): Json<Change>) -> Re
         Change::EditConnection {
             id,
             name,
+            engine,
             environment,
             enabled,
             dsn,
+            parameters,
+            description,
         } => {
+            if description
+                .as_ref()
+                .is_some_and(|text| text.chars().count() > 500)
+                || (dsn.is_some() && parameters.is_some())
+            {
+                return Err(Error(StatusCode::BAD_REQUEST));
+            }
+            let record = tx
+                .query_opt(
+                    "SELECT engine, CASE WHEN $3 THEN pgp_sym_decrypt(encrypted_dsn,$2) END
+                   FROM connections WHERE id=$1 AND NOT deleted FOR UPDATE",
+                    &[&id, a.key.as_ref(), &parameters.is_some()],
+                )
+                .await?
+                .ok_or(Error(StatusCode::NOT_FOUND))?;
+            let old_engine: String = record.get(0);
+            let engine = engine.as_deref().unwrap_or(&old_engine);
+            let dsn = if let Some(parameters) = parameters {
+                Some(if engine == old_engine {
+                    parameters.replace_dsn(engine, record.get(1))?
+                } else {
+                    parameters.to_dsn(engine)?
+                })
+            } else {
+                if engine != old_engine {
+                    return Err(Error(StatusCode::BAD_REQUEST));
+                }
+                dsn
+            };
             let updated = tx
                 .execute(
-                    "UPDATE connections SET name=trim($2), environment=$3, enabled=$4,
+                    "UPDATE connections SET name=trim($2), environment=$3, enabled=$4, description=coalesce(trim($7),description),engine=$8,
                  encrypted_dsn=CASE WHEN nullif($5::text,'') IS NULL THEN encrypted_dsn
                  ELSE pgp_sym_encrypt($5,$6,'cipher-algo=aes256') END WHERE id=$1 AND deleted IS FALSE",
-                    &[&id, &name, &environment, &enabled, &dsn, a.key.as_ref()],
+                    &[&id, &name, &environment, &enabled, &dsn, a.key.as_ref(), &description, &engine],
                 )
                 .await?;
             if updated == 0 {
                 return Err(Error(StatusCode::NOT_FOUND));
+            }
+            if engine != old_engine {
+                tx.execute("UPDATE account_tool_grants SET deleted=true WHERE connection_id=$1 AND NOT deleted", &[&id]).await?;
             }
             ("connection.edit", id.clone(), Some(id))
         }
@@ -585,13 +644,16 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             tx.batch_execute(include_str!("../migrations/000.sql"))
                 .await?;
         }
-        match schema_version(&*tx).await? {
-            0 => {
-                tx.batch_execute(include_str!("../migrations/001.sql"))
-                    .await?
-            }
-            1 => {}
-            _ => return Err("unsupported dbwong schema version".into()),
+        if schema_version(&*tx).await? == 0 {
+            tx.batch_execute(include_str!("../migrations/001.sql"))
+                .await?
+        }
+        if schema_version(&*tx).await? == 1 {
+            tx.batch_execute(include_str!("../migrations/002.sql"))
+                .await?;
+        }
+        if schema_version(&*tx).await? != 2 {
+            return Err("unsupported dbwong schema version".into());
         }
         if !tx
             .query_one(
@@ -615,7 +677,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     if command.is_some() {
         return Err("unsupported command; use dbwong migrate or dbwong".into());
     }
-    if schema_version(&**db).await? != 1 {
+    if schema_version(&**db).await? != 2 {
         return Err("apply the current schema with dbwong migrate before starting".into());
     }
     drop(db);
@@ -665,9 +727,23 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             "/api/admin/tools",
             get(client::tools::list).post(client::tools::grant),
         )
-        .route("/api/admin/audit", get(audit::list))
+        .route("/api/admin/audit", get(audit::admin_list))
+        .route("/api/audit", get(audit::list))
+        .route(
+            "/api/releases/{id}/ai",
+            axum::routing::post(client::releases::ai_review),
+        )
+        .route(
+            "/api/releases",
+            get(client::releases::list).post(client::releases::submit),
+        )
+        .route(
+            "/api/releases/{id}",
+            get(client::releases::detail).post(client::releases::decide),
+        )
         .route("/api/admin/probe", post(probe::probe))
         .route("/api/admin", get(overview).post(change))
+        .route("/api/admin/connections/{id}/fields", get(connection_fields))
         .with_state(App {
             pool,
             runs: Arc::default(),

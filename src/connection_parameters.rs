@@ -12,7 +12,63 @@ pub struct Parameters {
     password: String,
 }
 
+pub fn display_fields(dsn: &str) -> Option<serde_json::Value> {
+    use percent_encoding::percent_decode_str;
+    let parsed = Url::parse(dsn).ok()?;
+    let host = parsed.host_str()?;
+    let port = parsed.port().unwrap_or(match parsed.scheme() {
+        "mysql" => 3306,
+        "postgres" | "postgresql" => 5432,
+        "sqlserver" => 1433,
+        "mongodb" => 27017,
+        "redis" | "rediss" => 6379,
+        _ => return None,
+    });
+    Some(serde_json::json!({
+        "host":host, "port":port,
+        "database":percent_decode_str(parsed.path().trim_start_matches('/')).decode_utf8().ok()?,
+        "username":percent_decode_str(parsed.username()).decode_utf8().ok()?,
+    }))
+}
+
 impl Parameters {
+    pub fn replace_dsn(mut self, engine: &str, previous: &str) -> Result<String> {
+        let previous = Url::parse(previous).ok();
+        if self.password.is_empty() {
+            if let Some(password) = previous.as_ref().and_then(Url::password) {
+                let fields = previous
+                    .as_ref()
+                    .and_then(|url| display_fields(url.as_str()))
+                    .ok_or(Error(StatusCode::BAD_REQUEST))?;
+                let same_host = fields["host"].as_str().is_some_and(|host| {
+                    host.trim_matches(['[', ']'])
+                        .eq_ignore_ascii_case(self.host.trim().trim_matches(['[', ']']))
+                });
+                if !same_host
+                    || fields["port"].as_u64() != Some(u64::from(self.port))
+                    || fields["username"].as_str() != Some(self.username.trim())
+                {
+                    return Err(Error(StatusCode::BAD_REQUEST));
+                }
+                self.password = percent_encoding::percent_decode_str(password)
+                    .decode_utf8()
+                    .map_err(|_| Error(StatusCode::BAD_REQUEST))?
+                    .into_owned();
+            }
+        }
+        let updated = self.to_dsn(engine)?;
+        let Some(previous) = previous else {
+            return Ok(updated);
+        };
+        let mut url = Url::parse(&updated).map_err(|_| Error(StatusCode::BAD_REQUEST))?;
+        url.set_query(previous.query());
+        if matches!(previous.scheme(), "rediss") && engine == "redis" {
+            url.set_scheme(previous.scheme())
+                .map_err(|_| Error(StatusCode::BAD_REQUEST))?;
+        }
+        Ok(url.into())
+    }
+
     pub fn to_dsn(&self, engine: &str) -> Result<String> {
         let invalid = || Error(StatusCode::BAD_REQUEST);
         let scheme = match engine {

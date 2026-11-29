@@ -6,7 +6,7 @@
   import { onMount } from 'svelte';
   let { data, open, refreshPage, refreshing, report } = $props();
   let callerIp = $state(null);
-  const connectionRows = $derived(data.connections);
+  const accountRows = $derived(data.accounts);
   async function loadCaller() {
     try { callerIp = (await api('/api/admin/sources')).ip; }
     catch (error) { report(error.message); }
@@ -19,8 +19,8 @@
 </script>
 
 <ResourceList refresh={refreshSources} {refreshing} title="来源管控" bind:query
-  rows={rows(connectionRows.map(row => ({...row,cells:[row.name,(row.sources ?? []).join('、') || '不限来源']})),query)}
-  columns={['连接','允许的地址或网段']} actions={sourceActions} extra={sourceInfo}/>
+  rows={rows(accountRows.map(row => ({...row,cells:[row.name,(row.sources ?? []).join('、') || '不限来源']})),query)}
+  columns={['账号','允许的地址或网段']} actions={sourceActions} extra={sourceInfo}/>
 
 {#snippet sourceInfo()}
   <p class="detail-actions">当前请求来源：{callerIp ?? '未识别'}</p>
