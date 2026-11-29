@@ -98,13 +98,16 @@ struct Login {
 fn password_ok(s: &str) -> bool {
     (12..=72).contains(&s.len()) && !s.contains('\0')
 }
+fn admin_password_ok(s: &str) -> bool {
+    (8..=72).contains(&s.len()) && !s.contains('\0')
+}
 async fn login(State(a): State<App>, h: HeaderMap, Json(v): Json<Login>) -> Result<Response> {
     a.same_origin(&h)?;
-    if !password_ok(&v.password) {
+    if !admin_password_ok(&v.password) {
         return Err(Error(StatusCode::UNAUTHORIZED));
     }
     let db = a.db().await?;
-    let row=db.query_opt("WITH who AS (SELECT id FROM accounts WHERE NOT deleted AND enabled AND name=$1 AND password_hash=crypt($2,password_hash) FOR SHARE), secret AS MATERIALIZED (SELECT encode(gen_random_bytes(32),'hex') AS value), added AS (INSERT INTO sessions(digest,account_id,expires,createduser) SELECT digest(value,'sha256'),who.id,now()+make_interval(hours => session_hours),who.id FROM who,secret,app_settings WHERE NOT app_settings.deleted RETURNING account_id) SELECT value, session_hours FROM secret,added,app_settings WHERE NOT app_settings.deleted",&[&v.name,&v.password]).await?.ok_or(Error(StatusCode::UNAUTHORIZED))?;
+    let row=db.query_opt("WITH who AS (SELECT id FROM accounts WHERE NOT deleted AND enabled AND name=$1 AND ($3 OR (admin AND name='admin')) AND password_hash=crypt($2,password_hash) FOR SHARE), secret AS MATERIALIZED (SELECT encode(gen_random_bytes(32),'hex') AS value), added AS (INSERT INTO sessions(digest,account_id,expires,createduser) SELECT digest(value,'sha256'),who.id,now()+make_interval(hours => session_hours),who.id FROM who,secret,app_settings WHERE NOT app_settings.deleted RETURNING account_id) SELECT value, session_hours FROM secret,added,app_settings WHERE NOT app_settings.deleted",&[&v.name,&v.password,&password_ok(&v.password)]).await?.ok_or(Error(StatusCode::UNAUTHORIZED))?;
     Ok((
         [(
             header::SET_COOKIE,
@@ -666,19 +669,54 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             let pw = config
                 .initial_admin_password
                 .ok_or("initial_admin_password required for first startup")?;
-            if !password_ok(&pw) {
-                return Err("initial admin password requires 12–72 bytes".into());
+            if !admin_password_ok(&pw) {
+                return Err("initial admin password requires 8–72 bytes".into());
             }
             tx.execute("INSERT INTO accounts(name,password_hash,admin) VALUES('admin',crypt($1,gen_salt('bf',12)),true)",&[&pw]).await?;
         }
         tx.commit().await?;
         return Ok(());
     }
-    if command.is_some() {
-        return Err("unsupported command; use dbwong migrate or dbwong".into());
-    }
     if schema_version(&**db).await? != 2 {
         return Err("apply the current schema with dbwong migrate before starting".into());
+    }
+    if command.as_deref() == Some("set-admin-password") {
+        let mut password = String::new();
+        std::io::stdin().read_line(&mut password)?;
+        let password = password.trim_end_matches(['\r', '\n']);
+        if !admin_password_ok(password) {
+            return Err("admin password requires 8–72 bytes".into());
+        }
+        let tx = db.transaction().await?;
+        let row = tx
+            .query_opt(
+                "SELECT id,password_hash IS DISTINCT FROM crypt($1,password_hash)
+            FROM accounts WHERE name='admin' AND admin AND enabled AND NOT deleted FOR UPDATE",
+                &[&password],
+            )
+            .await?
+            .ok_or("enabled admin account not found")?;
+        if row.get::<_, bool>(1) {
+            let id: String = row.get(0);
+            tx.execute(
+                "UPDATE accounts SET password_hash=crypt($1,gen_salt('bf',12)) WHERE id=$2",
+                &[&password, &id],
+            )
+            .await?;
+            tx.execute(
+                "UPDATE sessions SET deleted=true WHERE account_id=$1 AND NOT deleted",
+                &[&id],
+            )
+            .await?;
+            tx.execute("INSERT INTO admin_events(actor_id,action,subject) VALUES($1,'account.reset_password',$1::char(12)::text)",&[&id]).await?;
+        }
+        tx.commit().await?;
+        return Ok(());
+    }
+    if command.is_some() {
+        return Err(
+            "unsupported command; use dbwong migrate, dbwong set-admin-password or dbwong".into(),
+        );
     }
     drop(db);
     let app = Router::new()

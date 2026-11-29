@@ -32,7 +32,7 @@ pub async fn change(
     Json(input): Json<PasswordChange>,
 ) -> Result<impl IntoResponse> {
     app.same_origin(&headers)?;
-    if !password_ok(&input.current_password)
+    if !crate::admin_password_ok(&input.current_password)
         || !password_ok(&input.new_password)
         || input.current_password == input.new_password
     {
