@@ -7,7 +7,6 @@
     <MediaTemplate EmbedCab="yes" />
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
-        <Directory Id="ProgramsFolder" Name="Programs">
           <Directory Id="INSTALLFOLDER" Name="dbwong">
             <Component Id="Client" Guid="5ADB7790-920B-4CE2-8A96-29B4A0B0B6B0" Win64="yes">
               <File Id="ClientExe" Source="$(var.ClientExe)" />
@@ -15,13 +14,12 @@
               <RegistryValue Root="HKCU" Key="Software\wangcw\dbwong-client" Name="files" Type="integer" Value="1" KeyPath="yes" />
             </Component>
           </Directory>
-        </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder">
         <Directory Id="AppMenu" Name="dbwong">
           <Component Id="Shortcuts" Guid="948606E8-9A42-476D-A2B6-05A2066DC40F" Win64="yes">
-            <Shortcut Id="WorkbenchShortcut" Name="dbwong DBA Workbench" Target="[#ClientExe]" WorkingDirectory="INSTALLFOLDER" />
-            <Shortcut Id="UpdaterShortcut" Name="Check dbwong Updates" Target="[#ClientExe]" Arguments="--update" WorkingDirectory="INSTALLFOLDER" />
+            <Shortcut Id="WorkbenchShortcut" Name="dbwong DBA Workbench" Target="[INSTALLFOLDER]dbwong-client.exe" WorkingDirectory="INSTALLFOLDER" />
+            <Shortcut Id="UpdaterShortcut" Name="Check dbwong Updates" Target="[INSTALLFOLDER]dbwong-client.exe" Arguments="--update" WorkingDirectory="INSTALLFOLDER" />
             <RemoveFolder Id="RemoveAppMenu" Directory="AppMenu" On="uninstall" />
             <RegistryValue Root="HKCU" Key="Software\wangcw\dbwong-client" Name="installed" Type="integer" Value="1" KeyPath="yes" />
           </Component>
