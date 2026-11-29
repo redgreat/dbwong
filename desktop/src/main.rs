@@ -58,21 +58,48 @@ fn dialog(message: &str, flags: u32) -> i32 {
 }
 
 fn main() {
-    if let Err(error) = run() {
+    let smoke = std::env::args().nth(1).as_deref() == Some("--smoke-test");
+    if let Err(error) = run(smoke) {
+        if smoke {
+            std::process::exit(1);
+        }
         dialog(&format!("无法启动工作台\n{error}"), 0x10);
     }
 }
 
-fn run() -> Result<(), Failure> {
+fn ensure_runtime() -> Result<(), Failure> {
+    if wry::webview_version().is_ok() {
+        return Ok(());
+    }
+    let bootstrap = std::env::current_exe()?.with_file_name("MicrosoftEdgeWebview2Setup.exe");
+    if dialog("工作台需要 Microsoft Edge WebView2。现在安装运行库？", 0x24) != 6 {
+        return Err("安装 WebView2 后可重新打开工作台。".into());
+    }
+    if !Command::new(bootstrap)
+        .args(["/silent", "/install"])
+        .status()?
+        .success()
+        || wry::webview_version().is_err()
+    {
+        return Err("WebView2 安装未完成。请检查网络或联系 IT 管理员。".into());
+    }
+    Ok(())
+}
+
+fn run(smoke: bool) -> Result<(), Failure> {
     let mut args = std::env::args().skip(1);
     let manual = args.next().as_deref() == Some("--update");
     if manual {
         return update(true).map(|_| ());
     }
+    if !smoke {
+        ensure_runtime()?;
+    }
     let events = EventLoopBuilder::<()>::with_user_event().build();
     let proxy = events.create_proxy();
     let window = WindowBuilder::new()
         .with_title("数据库工作台 · dbwong")
+        .with_visible(!smoke)
         .with_inner_size(tao::dpi::LogicalSize::new(1280, 820))
         .build(&events)?;
     let origin = Url::parse(ORIGIN)?.origin();
@@ -82,11 +109,14 @@ fn run() -> Result<(), Failure> {
         .join("WebView2");
     let mut context = wry::WebContext::new(Some(profile));
     let _view = WebViewBuilder::new_with_web_context(&mut context)
-        .with_url(ORIGIN)
+        .with_url(if smoke { "about:blank" } else { ORIGIN })
         .with_navigation_handler(move |url| {
             Url::parse(&url).is_ok_and(|url| url.origin() == origin)
         })
         .build(&window)?;
+    if smoke {
+        return Ok(());
+    }
     std::thread::spawn(move || {
         if update(false).is_ok_and(|started| started) {
             let _ = proxy.send_event(());
@@ -165,7 +195,7 @@ fn update(manual: bool) -> Result<bool, Failure> {
     if dialog(&prompt, 0x24) != 6 {
         return Ok(false);
     }
-    let result = download_and_install(&http, asset);
+    let result = download_and_install(&http, &version, asset);
     if result.is_err() {
         dialog(
             "下载或启动更新失败，请通过 GitHub Release 手动下载安装。",
@@ -175,10 +205,15 @@ fn update(manual: bool) -> Result<bool, Failure> {
     result.map(|_| true)
 }
 
-fn download_and_install(http: &reqwest::blocking::Client, asset: Asset) -> Result<(), Failure> {
+fn download_and_install(
+    http: &reqwest::blocking::Client,
+    version: &Version,
+    asset: Asset,
+) -> Result<(), Failure> {
     let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("缺少用户应用目录")?)
         .join("dbwong-client")
-        .join("Updates");
+        .join("Updates")
+        .join(version.to_string());
     std::fs::create_dir_all(&root)?;
     let file = root.join(INSTALLER);
     let temp = root.join(format!("update-{}.tmp", std::process::id()));

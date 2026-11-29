@@ -14,7 +14,14 @@ $out = Join-Path $desktop 'dist'
 New-Item -ItemType Directory -Force $out | Out-Null
 $object = Join-Path $out 'client.wixobj'
 $installer = Join-Path $out 'dbwong-client-windows-x64.msi'
-candle.exe -nologo -arch x64 "-dVersion=$Version" "-dClientExe=$exe" -out $object (Join-Path $PSScriptRoot 'client.wxs')
+$bootstrap = Join-Path $out 'MicrosoftEdgeWebview2Setup.exe'
+Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap
+$signature = Get-AuthenticodeSignature -FilePath $bootstrap
+if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation(?:,|$)') {
+    throw 'WebView2 installer signature validation failed'
+}
+$license = Join-Path $PSScriptRoot 'license.rtf'
+candle.exe -nologo -arch x64 "-dVersion=$Version" "-dClientExe=$exe" "-dWebViewBootstrap=$bootstrap" "-dLicenseRtf=$license" -out $object (Join-Path $PSScriptRoot 'client.wxs')
 if ($LASTEXITCODE) { throw 'MSI compilation failed' }
-light.exe -nologo -out $installer $object
+light.exe -nologo -ext WixUIExtension -ext WixUtilExtension -out $installer $object
 if ($LASTEXITCODE) { throw 'MSI linking failed' }

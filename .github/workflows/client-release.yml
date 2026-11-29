@@ -24,10 +24,24 @@ jobs:
       - name: Build and package
         shell: pwsh
         run: ./desktop/installer/package.ps1 -Version ($env:GITHUB_REF_NAME -replace '^client-v','')
+      - name: Install and start WebView2
+        shell: pwsh
+        run: |
+          $msi = (Resolve-Path ./desktop/dist/dbwong-client-windows-x64.msi).Path
+          $log = Join-Path $env:RUNNER_TEMP 'dbwong-msi.log'
+          $install = Start-Process msiexec.exe -WindowStyle Hidden -Wait -PassThru -ArgumentList "/i `"$msi`" /qn /norestart /L*v `"$log`""
+          if ($install.ExitCode -ne 0) {
+            Get-Content $log -Tail 100
+            throw "MSI installation failed with code $($install.ExitCode)"
+          }
+          $app = Join-Path $env:LOCALAPPDATA 'dbwong/dbwong-client.exe'
+          $smoke = Start-Process $app -WindowStyle Hidden -PassThru -ArgumentList '--smoke-test'
+          if (!$smoke.WaitForExit(45000)) { $smoke.Kill(); throw 'WebView2 startup timed out' }
+          if ($smoke.ExitCode -ne 0) { throw 'WebView2 startup failed' }
       - name: Publish MSI
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME ./desktop/dist/dbwong-client-windows-x64.msi --verify-tag --latest=false --title "dbwong Client $env:GITHUB_REF_NAME" --notes "Windows x64 MSI. Requires Microsoft Edge WebView2 Runtime."
+          gh release create $env:GITHUB_REF_NAME ./desktop/dist/dbwong-client-windows-x64.msi --verify-tag --latest=false --title "dbwong Client $env:GITHUB_REF_NAME" --notes "Windows x64 MSI with setup wizard and the signed Microsoft Edge WebView2 online bootstrapper."
           if ($LASTEXITCODE) { throw 'Client release failed' }
