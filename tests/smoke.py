@@ -526,7 +526,7 @@ if mysql_dsn := os.environ.get("DBW_TEST_MYSQL_DSN"):
     run = secrets.token_hex(16)
     with ThreadPoolExecutor() as workers:
         query_future = workers.submit(call, dba, endpoint,
-                                     {"connection":mysql_id,"sql":"SELECT SLEEP(4) + 1","run_id":run}, 410)
+                                     {"connection":mysql_id,"sql":"SELECT COUNT(*) FROM information_schema.schemata WHERE SLEEP(4)=0","run_id":run}, 410)
         time.sleep(0.6)
         call(dba, "/api/connections/cancel", {"run_id":run}, 202)
         query_future.result(timeout=7)
@@ -561,7 +561,8 @@ if mysql_dsn := os.environ.get("DBW_TEST_MYSQL_DSN"):
     call(dba,table_endpoint,{**table_args,"kind":"edit","action":"insert","values":'{"id":"3","label":"new"}',"apply":True})
     assert workbench(f"SELECT label FROM {table}",target=mysql_id)["rows"]==[["new"]]
     workbench(f"DROP TABLE {table}","ddl",target=mysql_id)
-    print("PASS M2: live MariaDB using MySQL adapter, metadata, SQL, script, plan, transaction and row CRUD")
+    version = workbench("SELECT VERSION()", target=mysql_id)["rows"][0][0]
+    print(f"PASS M2: {version} using MySQL adapter, cancel, metadata, SQL, script, plan, transaction and row CRUD")
 
 if mssql_dsn := os.environ.get("DBW_TEST_MSSQL_DSN"):
     fixture = {"action": "connection", "name": suffix + "-mssql-live",

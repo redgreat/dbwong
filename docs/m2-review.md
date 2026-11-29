@@ -51,8 +51,8 @@ Excel 属于 M3。云脚本版本及生产发布属于 M4。SQL 编辑器的生�
 | --- | --- | --- |
 | M2-01～02 | 浏览器覆盖宽屏、窄屏和多标签。服务端统一判断直授、组授权、来源和连接状态 | 基于各目标引擎连接的完整撤权回归 |
 | M2-03～06 | 三种关系库已有元数据和查询适配。PostgreSQL 真库覆盖带引号的中文对象、主键、索引及精确小数。SQL Server 日期时间和空值转换通过单元测试 | PostgreSQL search_path 和 MySQL database 已接入标签和显式事务。SQL Server 使用登录身份默认 schema，跨 schema 的 SQL 需显式限定对象名。真库类型回归待跑 |
-| M2-07～08 | PostgreSQL 真库验证取消及脚本的临时表和失败回滚。三种关系库都接入脚本执行，SQL Server 支持独占行 GO | MySQL 已接入 KILL QUERY，待原生实例回归。SQL Server 取消关闭查询连接并记录数据库未确认。原脚本定位和 SQL Server 结果集拆分已接入，后者待真库验证 |
-| M2-09～12 | PostgreSQL 和 MariaDB 隔离库覆盖 SQL、事务和行增删改。PostgreSQL 另验证生产直写拦截、变更冲突和取消。查询历史经管理库 V0001 加密保存，按账号分页读取。结构变更生成 SQL 草稿 | 原生 MySQL、SQL Server 的完整真库验收及事务到期归还回归 |
+| M2-07～08 | PostgreSQL 真库验证取消及脚本的临时表和失败回滚。三种关系库都接入脚本执行，SQL Server 支持独占行 GO | MySQL 8.0.46 隔离库验证 KILL QUERY 及数据库中断返回。SQL Server 取消关闭查询连接并记录数据库未确认。原脚本定位和 SQL Server 结果集拆分已接入，后者待真库验证 |
+| M2-09～12 | PostgreSQL、MySQL 8.0.46 和 MariaDB 隔离库覆盖 SQL、事务和行增删改。PostgreSQL 另验证生产直写拦截、变更冲突和取消。查询历史经管理库 V0001 加密保存，按账号分页读取。结构变更生成 SQL 草稿 | SQL Server 完整真库验收，MySQL 鉴权与 TLS 矩阵及事务到期归还回归 |
 | M2-13～14 | MongoDB 隔离库验证集合、索引、投影、分页及 BSON 精度。Redis 隔离库验证五种键值、TTL，以及使用游标完整扫描 200 个分页测试键。两者均覆盖越权拦截 | 鉴权与 TLS 验收 |
 | M2-15 | 工作台已有五种引擎入口 | 五引擎适用流程逐项签收后完成 |
 
