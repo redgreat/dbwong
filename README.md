@@ -15,9 +15,9 @@
 
 ## 启动当前实现
 
-Rust 服务默认读取 config/local.json，DBW_CONFIG 可指定其他文件。仓库提供 config/example.json 作为结构示例。本机配置已指向 db.wongcw.cn:8432 的 dbwong 管理库，运行账号为 user_dbwong。妥善备份 secret，已有加密连接依赖该密钥。initial_admin_password 仅用于首次初始化 Web 账号 admin。
+Rust 服务默认读取 config/local.json，DBW_CONFIG 可指定其他文件。仓库提供 config/example.json 作为结构示例。开发与验收使用独立空白管理库。现网 dbwong 管理库仍使用历史结构，切换前需要单独的数据转换。妥善备份 secret，已有加密连接依赖该密钥。initial_admin_password 仅用于首次初始化 Web 账号 admin。
 
-运行 cargo run --locked 或 docker compose up -d，访问 http://localhost:8080/admin。Compose 拉取对应 Release 的 GHCR 镜像并启动应用，配置文件以只读方式挂载。生产反向代理使用 HTTPS，origin 填浏览器实际访问的源。当前管理库端点未启用 PostgreSQL TLS。
+空库先执行 cargo run --locked -- migrate，容器则执行 docker compose run --rm app migrate。然后运行 cargo run --locked 或 docker compose up -d，访问 http://localhost:8080/admin。Compose 拉取对应 Release 的 GHCR 镜像并启动应用，配置文件以只读方式挂载。生产反向代理使用 HTTPS，origin 填浏览器实际访问的源。当前管理库端点未启用 PostgreSQL TLS。
 
 Admin 在线维护 DBA 账号、业务库连接、读取授权及新会话有效期。有效期为 1–168 小时，默认 8 小时。范围受数据库约束，设置与审计同事务提交。管理库连接、加密密钥、站点源及首次引导凭据保存在部署配置中。
 
@@ -31,3 +31,8 @@ Admin 在线维护 DBA 账号、业务库连接、读取授权及新会话有效
 发布 GitHub Release 后，Publish release image 工作流构建带 Release 标签的 GHCR 镜像。远端使用 deploy/dockerwong/compose.yaml，部署目录 /root/dbwong。配置文件位置为该目录下的 config/local.json，容器 UID 65534 需要读取权限。该实例接入 caddy_default 网络，Caddy 将 dbwong.wongcw.cn 转发到 dbwong-admin:8080。更新时同步目标镜像标签，依次执行 docker compose pull 与 docker compose up -d，再检查管理页及授权接口。
 
 前端使用 Svelte 和 Vite。原生启动前执行 npm --prefix web ci 与 npm --prefix web run build，再执行 cargo run --locked。镜像构建时自动编译前端，由 Rust 同源提供页面。
+
+
+## Windows 桌面客户端
+
+从 [GitHub Releases](https://github.com/redgreat/dbwong/releases) 下载 `client-v*` 发行版中的 `dbwong-client-windows-x64.msi`。需要 Microsoft Edge WebView2 Runtime。安装后从开始菜单进入工作台，使用同一个服务账号登录。客户端在打开时检查更新，也可以从开始菜单手动检查。下载安装前核对 GitHub 发布资产的体积和 SHA-256。服务端镜像使用 `v*` 标签，客户端使用 `client-v*` 标签。

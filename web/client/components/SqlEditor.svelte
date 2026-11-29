@@ -1,0 +1,71 @@
+<script>
+  import { onMount } from 'svelte';
+  import { basicSetup } from 'codemirror';
+  import { EditorState } from '@codemirror/state';
+  import { EditorView, keymap } from '@codemirror/view';
+  import { sql, PostgreSQL, MySQL, MSSQL } from '@codemirror/lang-sql';
+  import { format } from 'sql-formatter';
+
+  let { engine, draft, onDraft, run, explain, script, disabled, schema, objects, report } = $props();
+  const dialects = { postgres: PostgreSQL, mysql: MySQL, mssql: MSSQL };
+  const formatDialects = { postgres: 'postgresql', mysql: 'mysql', mssql: 'transactsql' };
+  let host;
+  let editor;
+  let opening = false;
+
+  function runSelection(action = run) {
+    if (disabled) return;
+    const selected = editor.state.sliceDoc(editor.state.selection.main.from, editor.state.selection.main.to);
+    void action(selected.trim() || editor.state.doc.toString());
+  }
+
+  function replace(text) {
+    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
+  }
+
+  function formatDraft() {
+    try { replace(format(editor.state.doc.toString(), { language: formatDialects[engine] })); }
+    catch { report('格式化失败，草稿已保留。'); }
+  }
+
+  async function openFile(event) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file || opening) return;
+    if (file.size > 65536) { report('SQL 文件不能超过 64 KiB。'); return; }
+    opening = true;
+    try {
+      const text = await file.text();
+      if (editor) replace(text);
+    } catch { report('读取 SQL 文件失败。'); }
+    finally { opening = false; }
+  }
+
+  onMount(() => {
+    editor = new EditorView({
+      state: EditorState.create({
+        doc: draft,
+        extensions: [
+          basicSetup,
+          sql({ dialect: dialects[engine], schema: schema ? { [schema]: objects } : undefined }),
+          keymap.of([{ key: 'Mod-Enter', run: () => { runSelection(); return true; } }]),
+          EditorView.contentAttributes.of({ 'aria-label': 'SQL 编辑器' }),
+          EditorView.updateListener.of(update => {
+            if (update.docChanged) onDraft(update.state.doc.toString());
+          })
+        ]
+      }),
+      parent: host
+    });
+    return () => { editor.destroy(); editor = undefined; };
+  });
+</script>
+
+<div class="row-actions editor-toolbar">
+  <button type="button" {disabled} onclick={() => runSelection()}>执行查询</button>
+  {#if script}<button class="secondary" type="button" {disabled} onclick={() => script(editor.state.doc.toString())}>执行脚本</button>{/if}
+  {#if explain}<button class="secondary" type="button" {disabled} onclick={() => runSelection(explain)}>执行计划</button>{/if}
+  <button class="secondary" type="button" onclick={formatDraft}>格式化</button>
+  <label class="secondary sql-file">打开 SQL 文件<input type="file" accept=".sql,text/plain" onchange={openFile}></label>
+</div>
+<div class="sql-editor" bind:this={host}></div>

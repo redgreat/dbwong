@@ -1,0 +1,33 @@
+name: Publish Windows client
+on:
+  push:
+    tags:
+      - 'client-v*'
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Locate WiX
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if (Get-Command candle.exe -ErrorAction SilentlyContinue) { exit 0 }
+          $wix = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'dbwong-wix314')
+          gh release download wix3141rtm --repo wixtoolset/wix3 --pattern wix314-binaries.zip --dir $wix.FullName
+          if ($LASTEXITCODE) { throw 'WiX download failed' }
+          Expand-Archive -LiteralPath (Join-Path $wix.FullName 'wix314-binaries.zip') -DestinationPath $wix.FullName
+          Add-Content -Path $env:GITHUB_PATH -Value $wix.FullName
+      - name: Build and package
+        shell: pwsh
+        run: ./desktop/installer/package.ps1 -Version ($env:GITHUB_REF_NAME -replace '^client-v','')
+      - name: Publish MSI
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME ./desktop/dist/dbwong-client-windows-x64.msi --verify-tag --latest=false --title "dbwong Client $env:GITHUB_REF_NAME" --notes "Windows x64 MSI. Requires Microsoft Edge WebView2 Runtime."
+          if ($LASTEXITCODE) { throw 'Client release failed' }

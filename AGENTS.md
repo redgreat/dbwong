@@ -1,6 +1,31 @@
 # dbwong 仓库协作说明
 
-本文面向在本仓库开发的 AI 和工程师。当前处于 M1。Rust 服务入口为 src/main.rs，管理库结构见 migrations/001.sql，早期管理界面见 web/index.html，端到端验收入口为 tests/smoke.py。目标数据库驱动待实施。开始任务前先读 [需求及验收](docs/requirements.md)、[架构](docs/architecture.md) 和 [进度](docs/progress.md)，按需求编号定位工作。未完成事项保持“未开始”或“进行中”。
+本文面向在本仓库开发的 AI 和工程师。当前处于 M2。Rust 服务入口为 src/main.rs，管理库首个版本为 migrations/000.sql，执行 dbwong migrate 初始化，应用启动只检查版本，库表规则见 docs/postgresql-db-design.RULE.md。Svelte 页面当前从 web/main.js 挂载至 web/App.svelte，端到端验收入口为 tests/smoke.py。目标数据库驱动位于 src/services/。开始任务前先读 [需求及验收](docs/requirements.md)、[架构](docs/architecture.md) 和 [进度](docs/progress.md)，按需求编号定位工作。未完成事项保持“未开始”或“进行中”。
+
+## 目录分工
+
+以部署入口和使用者划分代码所有权。Admin 对应 /admin 与 /api/admin，DBA 浏览器客户端对应 / 与工作台 API。两套前端同源部署，共用一个 Rust Axum 进程。下表是逐步拆分时的目录约定，新模块按归属落位。
+
+| 目录 | 职责 |
+| --- | --- |
+| src/main.rs | 服务启动、配置装配、管理库迁移、顶层路由与静态资源入口 |
+| src/admin/ | Admin 路由、请求结构及管理员操作，包括连接登记、凭据维护、探测、账号、授权和审计检索 |
+| src/client/ | DBA 工作台 API，包括授权连接目录、对象浏览、SQL 执行、Excel、个人脚本、发布及内部 Agent 工具 |
+| src/auth/ | 公共登录、会话、个人资料、个人密码修改和身份校验 |
+| src/services/ | 前后台共用的服务端业务能力，包括数据库连接参数、目标驱动、执行授权和审计写入 |
+| web/admin/ | Svelte Admin 入口和管理页面。列表、连接详情、账号、授权、会话设置与审计页面分别归到各自模块 |
+| web/client/ | Svelte DBA 客户端入口和工作台页面。SQL 编辑、结果、Excel、脚本、发布及 Agent 按功能组织 |
+| web/shared/ | 两端共用的 Svelte 组件、主题、样式、会话界面及同源 API 请求封装 |
+| desktop/ | 独立 Rust 桌面客户端。复用线上工作台和登录，包含 WebView2 外壳、更新校验和 Windows MSI 打包 |
+| migrations/ | 共享 PostgreSQL 管理库迁移，按版本追加 |
+| tests/、deploy/ | 跨端验收与部署配置。端内测试跟随对应模块 |
+
+现有代码定位和拆分顺序：
+
+- src/main.rs 中 /api/admin 的处理器与 src/audit.rs、src/probe.rs 归 Admin 后端；/api/connections 归客户端后端；登录、退出与 src/profile.rs 归认证模块；src/connection_parameters.rs 归公共服务。
+- web/App.svelte 负责页面外壳、登录与导航。Admin 功能由 web/admin/AdminWorkspace.svelte 分发，连接在 web/admin/connections/，账号与分组在 web/admin/access/，审计等独立模块在 web/admin/pages/。DBA 工作台在 web/client/。公共列表、弹窗、改密、API 请求和样式在 web/shared/。
+- web/ 保留 npm 依赖、锁文件与 Vite 配置。拆入口须同时更新 Axum 页面路由、前端构建产物和 Dockerfile，并验证 /、/admin、/admin/login 和详情深链接能直接访问。
+- 权限由 Rust 服务执行。共享服务负责统一校验和审计，管理路由与工作台路由各自检查调用身份。数据库和模型凭据按各自既定边界管理，前端组件只接收页面所需的数据。
 
 ## 实现约束
 
@@ -26,4 +51,3 @@
 | 外部 MCP 范围辨认 | crates/dbx-mcp/src/http.rs、packages/mcp-server | 属于上游独立分发路径，本项目只取内部工具思想 |
 
 racewong/app/src/ui.rs:2973、3010、3104 分别定位顶栏、状态栏与日志区；app/src/style.rs 的 Palette 定义语义颜色。db_mcp_server/docker-compose.yml:2、12、17 提供镜像服务、挂载及健康检查参考。其他参考位置见架构文档。
-

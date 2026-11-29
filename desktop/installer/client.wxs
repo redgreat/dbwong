@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="dbwong DBA Workbench" Language="1033" Version="$(var.Version)"
+           Manufacturer="wangcw" UpgradeCode="43907C9F-3034-44A6-A7A3-7D0770357298">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of dbwong is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsFolder" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="dbwong">
+            <Component Id="Client" Guid="5ADB7790-920B-4CE2-8A96-29B4A0B0B6B0" Win64="yes">
+              <File Id="ClientExe" Source="$(var.ClientExe)" />
+              <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+              <RegistryValue Root="HKCU" Key="Software\wangcw\dbwong-client" Name="files" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="AppMenu" Name="dbwong">
+          <Component Id="Shortcuts" Guid="948606E8-9A42-476D-A2B6-05A2066DC40F" Win64="yes">
+            <Shortcut Id="WorkbenchShortcut" Name="dbwong DBA Workbench" Target="[#ClientExe]" WorkingDirectory="INSTALLFOLDER" />
+            <Shortcut Id="UpdaterShortcut" Name="Check dbwong Updates" Target="[#ClientExe]" Arguments="--update" WorkingDirectory="INSTALLFOLDER" />
+            <RemoveFolder Id="RemoveAppMenu" Directory="AppMenu" On="uninstall" />
+            <RegistryValue Root="HKCU" Key="Software\wangcw\dbwong-client" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Workbench" Title="dbwong DBA Workbench" Level="1">
+      <ComponentRef Id="Client" />
+      <ComponentRef Id="Shortcuts" />
+    </Feature>
+  </Product>
+</Wix>

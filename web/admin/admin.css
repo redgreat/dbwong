@@ -1,0 +1,7 @@
+.detail{margin-top:12px}
+.detail dl{display:grid;grid-template-columns:max-content 1fr;gap:10px 24px}
+.detail dt{color:var(--muted)}
+.detail dd{margin:0}
+.detail-actions{margin-bottom:10px}
+#content>a.secondary{align-self:flex-start}
+.app-shell.admin-page main{max-width:none}

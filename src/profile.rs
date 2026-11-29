@@ -45,17 +45,20 @@ pub async fn change(
     let changed = tx
         .execute(
             "UPDATE accounts SET password_hash=crypt($3,gen_salt('bf',12))
-         WHERE id=$1 AND enabled AND password_hash=crypt($2,password_hash)",
+         WHERE id=$1 AND NOT deleted AND enabled AND password_hash=crypt($2,password_hash)",
             &[&actor, &input.current_password, &input.new_password],
         )
         .await?;
     if changed == 0 {
         return Err(Error(StatusCode::FORBIDDEN));
     }
-    tx.execute("DELETE FROM sessions WHERE account_id=$1", &[&actor])
-        .await?;
     tx.execute(
-        "INSERT INTO admin_events(actor,action,subject) VALUES($1,'account.change_password',$1)",
+        "UPDATE sessions SET deleted=true WHERE NOT deleted AND account_id=$1",
+        &[&actor],
+    )
+    .await?;
+    tx.execute(
+        "INSERT INTO admin_events(actor_id,action,subject) VALUES($1,'account.change_password',$1::char(12)::text)",
         &[&actor],
     )
     .await?;

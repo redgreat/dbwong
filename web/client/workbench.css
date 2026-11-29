@@ -1,0 +1,23 @@
+.workbench{display:grid;grid-template-columns:minmax(175px,240px) minmax(0,1fr);gap:16px;align-items:stretch;flex:1}
+.workbench-connections,.workbench-main{display:grid;align-content:start;gap:12px}
+.connection-item{display:grid;justify-items:start;text-align:left;overflow-wrap:anywhere}
+.connection-item small{color:var(--muted)}
+.workbench-tabs,.workbench-tab{display:flex;gap:6px;flex-wrap:wrap}
+.workbench [aria-pressed=true]{background:var(--soft);font-weight:650}
+.object-tree,.tree-children{display:grid;gap:6px}
+.tree-children{padding-inline-start:12px;margin-top:6px}
+.tree-children button{text-align:left}
+.workbench-main details{overflow-wrap:anywhere}
+.editor-toolbar{align-items:center}
+.sql-file{cursor:pointer}
+.sql-file input{width:1px;height:1px;min-height:0;position:absolute;clip-path:inset(50%);padding:0}
+.sql-file:focus-within{outline:2px solid var(--muted);outline-offset:2px}
+.sql-editor{border:1px solid var(--line);border-radius:7px;min-width:0;overflow:hidden}
+.sql-editor .cm-editor{min-height:170px}
+.sql-editor .cm-scroller{max-height:320px}
+:root[data-theme=dark] .sql-editor .cm-editor,:root[data-theme=dark] .sql-editor .cm-gutters{background:var(--surface);color:var(--ink)}
+:root[data-theme=dark] .sql-editor .cm-activeLine,:root[data-theme=dark] .sql-editor .cm-activeLineGutter{background:var(--soft)}
+@media(max-width:760px){.workbench{grid-template-columns:minmax(0,1fr)}}
+.history-sql{max-width:320px;overflow:hidden;text-overflow:ellipsis}
+.workbench-browser{display:grid;gap:12px}.workbench-browser pre{margin:0;max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.table-data-cell{max-width:240px;overflow:hidden;text-overflow:ellipsis}

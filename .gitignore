@@ -26,3 +26,4 @@ rustc-ice-*.txt
 /config/local.json
 /web/node_modules/
 /web/dist/
+/desktop/dist/

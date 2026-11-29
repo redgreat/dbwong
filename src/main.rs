@@ -1,10 +1,13 @@
+mod admin;
 mod audit;
+mod client;
 mod connection_parameters;
 mod probe;
 mod profile;
+mod services;
 use axum::{
     Json, Router,
-    extract::State,
+    extract::{ConnectInfo, State},
     http::{HeaderMap, StatusCode, header},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
@@ -12,7 +15,11 @@ use axum::{
 use deadpool_postgres::{Manager, Pool};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{env, sync::Arc};
+use std::{
+    env,
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+};
 use tokio_postgres::NoTls;
 
 #[derive(Clone)]
@@ -20,6 +27,9 @@ struct App {
     pool: Pool,
     key: Arc<String>,
     origin: Arc<String>,
+    trusted_proxies: Arc<Vec<IpAddr>>,
+    runs: Arc<client::cancel::Registry>,
+    transactions: Arc<client::transactions::Registry>,
 }
 struct Error(StatusCode);
 type Result<T> = std::result::Result<T, Error>;
@@ -73,8 +83,8 @@ fn token(h: &HeaderMap) -> Result<&str> {
         .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
         .ok_or(Error(StatusCode::UNAUTHORIZED))
 }
-async fn identity(db: &tokio_postgres::Client, h: &HeaderMap, admin: bool) -> Result<i64> {
-    let r=db.query_opt("SELECT a.id,a.admin FROM accounts a JOIN sessions s ON s.account_id=a.id WHERE a.enabled AND s.expires>now() AND s.digest=digest($1::text,'sha256')",&[&token(h)?]).await?.ok_or(Error(StatusCode::UNAUTHORIZED))?;
+async fn identity(db: &tokio_postgres::Client, h: &HeaderMap, admin: bool) -> Result<String> {
+    let r=db.query_opt("SELECT a.id,a.admin FROM accounts a JOIN sessions s ON s.account_id=a.id WHERE NOT a.deleted AND NOT s.deleted AND a.enabled AND s.expires>now() AND s.digest=digest($1::text,'sha256')",&[&token(h)?]).await?.ok_or(Error(StatusCode::UNAUTHORIZED))?;
     if admin && !r.get::<_, bool>(1) {
         return Err(Error(StatusCode::FORBIDDEN));
     }
@@ -94,7 +104,7 @@ async fn login(State(a): State<App>, h: HeaderMap, Json(v): Json<Login>) -> Resu
         return Err(Error(StatusCode::UNAUTHORIZED));
     }
     let db = a.db().await?;
-    let row=db.query_opt("WITH who AS (SELECT id FROM accounts WHERE enabled AND name=$1 AND password_hash=crypt($2,password_hash) FOR SHARE), secret AS MATERIALIZED (SELECT encode(gen_random_bytes(32),'hex') AS value), added AS (INSERT INTO sessions SELECT digest(value,'sha256'),id,now()+make_interval(hours => session_hours) FROM who,secret,app_settings RETURNING account_id) SELECT value, session_hours FROM secret,added,app_settings",&[&v.name,&v.password]).await?.ok_or(Error(StatusCode::UNAUTHORIZED))?;
+    let row=db.query_opt("WITH who AS (SELECT id FROM accounts WHERE NOT deleted AND enabled AND name=$1 AND password_hash=crypt($2,password_hash) FOR SHARE), secret AS MATERIALIZED (SELECT encode(gen_random_bytes(32),'hex') AS value), added AS (INSERT INTO sessions(digest,account_id,expires,createduser) SELECT digest(value,'sha256'),who.id,now()+make_interval(hours => session_hours),who.id FROM who,secret,app_settings WHERE NOT app_settings.deleted RETURNING account_id) SELECT value, session_hours FROM secret,added,app_settings WHERE NOT app_settings.deleted",&[&v.name,&v.password]).await?.ok_or(Error(StatusCode::UNAUTHORIZED))?;
     Ok((
         [(
             header::SET_COOKIE,
@@ -109,72 +119,100 @@ async fn logout(State(a): State<App>, h: HeaderMap) -> Result<Response> {
     a.db()
         .await?
         .execute(
-            "DELETE FROM sessions WHERE digest=digest($1::text,'sha256')",
+            "UPDATE sessions SET deleted=true WHERE NOT deleted AND digest=digest($1::text,'sha256')",
             &[&token(&h)?],
         )
         .await?;
     Ok(([(header::SET_COOKIE, a.cookie("", 0))], StatusCode::OK).into_response())
 }
-async fn catalog(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+async fn catalog(
+    State(a): State<App>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+) -> Result<Json<Value>> {
     let db = a.db().await?;
     let id = identity(&db, &h, false).await?;
-    let rows=db.query("SELECT c.id,c.name,c.engine,c.environment FROM connections c JOIN connection_read_grants g ON c.id=g.connection_id WHERE c.deleted_at IS NULL AND c.enabled AND g.account_id=$1 ORDER BY c.name",&[&id]).await?;
+    let source = admin::sources::address(&a, peer.ip(), &h);
+    let rows=db.query("SELECT c.id,c.name,c.engine,c.environment FROM connections c WHERE c.deleted IS FALSE AND c.enabled AND (cardinality(c.source_allowlist)=0 OR $2::text::inet <<= ANY(c.source_allowlist)) AND (EXISTS (SELECT 1 FROM connection_read_grants g WHERE NOT g.deleted AND g.connection_id=c.id AND g.account_id=$1) OR EXISTS (SELECT 1 FROM account_group_grants g JOIN connection_group_members m USING(group_id) WHERE NOT g.deleted AND NOT m.deleted AND m.connection_id=c.id AND g.account_id=$1)) ORDER BY c.name",&[&id,&source]).await?;
     Ok(Json(json!(rows.iter().map(connection).collect::<Vec<_>>())))
 }
 fn connection(r: &tokio_postgres::Row) -> Value {
-    json!({"id":r.get::<_,i64>(0),"name":r.get::<_,String>(1),"engine":r.get::<_,String>(2),"environment":r.get::<_,String>(3)})
+    json!({"id":r.get::<_,String>(0),"name":r.get::<_,String>(1),"engine":r.get::<_,String>(2),"environment":r.get::<_,String>(3)})
 }
 async fn overview(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     let db = a.db().await?;
     identity(&db, &h, true).await?;
     let session_hours: i32 = db
         .query_one(
-            "SELECT session_hours FROM app_settings WHERE singleton",
+            "SELECT session_hours FROM app_settings WHERE singleton AND NOT deleted",
             &[],
         )
         .await?
         .get(0);
     let accounts = db
         .query(
-            "SELECT id,name,admin,enabled FROM accounts ORDER BY name",
+            "SELECT id,name,admin,enabled FROM accounts WHERE NOT deleted ORDER BY name",
             &[],
         )
         .await?;
     let connections = db
         .query(
-            "SELECT id,name,engine,environment,enabled,description FROM connections WHERE deleted_at IS NULL ORDER BY name",
+            "SELECT id,name,engine,environment,enabled,description,ARRAY(SELECT net::text FROM unnest(source_allowlist) AS net ORDER BY net) FROM connections WHERE deleted IS FALSE ORDER BY name",
             &[],
         )
         .await?;
     let grants = db
         .query(
-            "SELECT g.account_id,g.connection_id FROM connection_read_grants g JOIN connections c ON c.id=g.connection_id WHERE c.deleted_at IS NULL ORDER BY 1,2",
+            "SELECT g.account_id,g.connection_id,g.access_level FROM connection_read_grants g JOIN connections c ON c.id=g.connection_id WHERE c.deleted IS FALSE AND NOT g.deleted ORDER BY 1,2",
+            &[],
+        )
+        .await?;
+    let groups = db.query(
+        "SELECT g.id,g.name,ARRAY(SELECT m.connection_id FROM connection_group_members m
+         JOIN connections c ON c.id=m.connection_id WHERE m.group_id=g.id AND NOT m.deleted AND c.deleted IS FALSE ORDER BY m.connection_id)
+         FROM connection_groups g WHERE NOT g.deleted ORDER BY g.name", &[]).await?;
+    let group_grants = db
+        .query(
+            "SELECT account_id,group_id,access_level FROM account_group_grants WHERE NOT deleted",
             &[],
         )
         .await?;
     Ok(Json(
-        json!({"session_hours":session_hours,"accounts":accounts.iter().map(|r|json!({"id":r.get::<_,i64>(0),"name":r.get::<_,String>(1),"admin":r.get::<_,bool>(2),"enabled":r.get::<_,bool>(3)})).collect::<Vec<_>>(),"connections":connections.iter().map(|r| { let mut summary=connection(r); summary["enabled"]=json!(r.get::<_,bool>(4)); summary["description"]=json!(r.get::<_,String>(5)); summary }).collect::<Vec<_>>(),"grants":grants.iter().map(|r|(r.get::<_,i64>(0),r.get::<_,i64>(1))).collect::<Vec<_>>()}),
+        json!({"session_hours":session_hours,"accounts":accounts.iter().map(|r|json!({"id":r.get::<_,String>(0),"name":r.get::<_,String>(1),"admin":r.get::<_,bool>(2),"enabled":r.get::<_,bool>(3)})).collect::<Vec<_>>(),"connections":connections.iter().map(|r| { let mut summary=connection(r); summary["enabled"]=json!(r.get::<_,bool>(4)); summary["description"]=json!(r.get::<_,String>(5)); summary["sources"]=json!(r.get::<_,Vec<String>>(6)); summary }).collect::<Vec<_>>(),"grants":grants.iter().map(|r|(r.get::<_,String>(0),r.get::<_,String>(1),r.get::<_,String>(2))).collect::<Vec<_>>(),"groups":groups.iter().map(|r|json!({"id":r.get::<_,String>(0),"name":r.get::<_,String>(1),"members":r.get::<_,Vec<String>>(2)})).collect::<Vec<_>>(),"group_grants":group_grants.iter().map(|r|(r.get::<_,String>(0),r.get::<_,String>(1),r.get::<_,String>(2))).collect::<Vec<_>>()}),
     ))
 }
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 enum Change {
+    SaveGroup {
+        id: Option<String>,
+        name: String,
+        members: Vec<String>,
+    },
+    DeleteGroup {
+        id: String,
+    },
+    GroupGrant {
+        account: String,
+        group: String,
+        level: Option<String>,
+    },
     DeleteConnection {
-        id: i64,
+        id: String,
     },
     EditConnection {
-        id: i64,
+        id: String,
         name: String,
         environment: String,
         enabled: bool,
         dsn: Option<String>,
     },
     AccountStatus {
-        account: i64,
+        account: String,
         enabled: bool,
     },
     ResetPassword {
-        account: i64,
+        account: String,
         password: String,
     },
     SessionHours {
@@ -194,21 +232,125 @@ enum Change {
         description: String,
     },
     Grant {
-        account: i64,
-        connection: i64,
+        account: String,
+        connection: String,
         allow: bool,
+        level: Option<String>,
     },
 }
+async fn verify_account(tx: &deadpool_postgres::Transaction<'_>, account: &str) -> Result<()> {
+    if tx
+        .query_opt(
+            "SELECT id FROM accounts WHERE id=$1 AND NOT deleted FOR SHARE",
+            &[&account],
+        )
+        .await?
+        .is_none()
+    {
+        return Err(Error(StatusCode::BAD_REQUEST));
+    }
+    Ok(())
+}
+
 async fn change(State(a): State<App>, h: HeaderMap, Json(v): Json<Change>) -> Result<StatusCode> {
     a.same_origin(&h)?;
     let mut db = a.db().await?;
     let actor = identity(&db, &h, true).await?;
     let tx = db.transaction().await?;
     let (action, subject, conn) = match v {
+        Change::SaveGroup { id, name, members } => {
+            let group: String = if let Some(id) = id {
+                tx.query_opt(
+                    "UPDATE connection_groups SET name=trim($2) WHERE id=$1 AND NOT deleted RETURNING id",
+                    &[&id, &name],
+                )
+                .await?
+                .ok_or(Error(StatusCode::NOT_FOUND))?
+                .get(0)
+            } else {
+                tx.query_one(
+                    "INSERT INTO connection_groups(name) VALUES(trim($1)) RETURNING id",
+                    &[&name],
+                )
+                .await?
+                .get(0)
+            };
+            tx.execute(
+                "UPDATE connection_group_members SET deleted=true WHERE NOT deleted AND group_id=$1",
+                &[&group],
+            )
+            .await?;
+            for connection in members {
+                let row = tx
+                    .query_opt(
+                        "SELECT id FROM connections WHERE id=$1 AND deleted IS FALSE FOR SHARE",
+                        &[&connection],
+                    )
+                    .await?;
+                if row.is_none() {
+                    return Err(Error(StatusCode::BAD_REQUEST));
+                }
+                tx.execute(
+                    "INSERT INTO connection_group_members(group_id,connection_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
+                    &[&group, &connection],
+                )
+                .await?;
+            }
+            ("group.save", group, None)
+        }
+        Change::DeleteGroup { id } => {
+            if tx
+                .execute(
+                    "UPDATE connection_groups SET deleted=true WHERE NOT deleted AND id=$1",
+                    &[&id],
+                )
+                .await?
+                == 0
+            {
+                return Err(Error(StatusCode::NOT_FOUND));
+            }
+            tx.execute(
+                "UPDATE account_group_grants SET deleted=true WHERE group_id=$1 AND NOT deleted",
+                &[&id],
+            )
+            .await?;
+            tx.execute("UPDATE connection_group_members SET deleted=true WHERE group_id=$1 AND NOT deleted", &[&id]).await?;
+            ("group.delete", id, None)
+        }
+        Change::GroupGrant {
+            account,
+            group,
+            level,
+        } => {
+            if let Some(level) = level {
+                if tx
+                    .query_opt(
+                        "SELECT id FROM connection_groups WHERE id=$1 AND NOT deleted FOR SHARE",
+                        &[&group],
+                    )
+                    .await?
+                    .is_none()
+                {
+                    return Err(Error(StatusCode::BAD_REQUEST));
+                }
+                verify_account(&tx, &account).await?;
+                tx.execute("INSERT INTO account_group_grants(account_id,group_id,access_level) VALUES($1,$2,$3)
+                    ON CONFLICT(account_id,group_id) WHERE deleted IS FALSE DO UPDATE SET access_level=excluded.access_level",
+                    &[&account,&group,&level]).await?;
+                ("group.grant", account, None)
+            } else {
+                tx.execute(
+                    "UPDATE account_group_grants SET deleted=true WHERE NOT deleted AND account_id=$1 AND group_id=$2",
+                    &[&account, &group],
+                )
+                .await?;
+                ("group.revoke", account, None)
+            }
+        }
         Change::AccountStatus { account, enabled } => {
             let changed = tx
                 .execute(
-                    "UPDATE accounts SET enabled=$2 WHERE id=$1 AND NOT admin",
+                    "UPDATE accounts SET enabled=$2 WHERE id=$1 AND NOT deleted AND NOT admin",
                     &[&account, &enabled],
                 )
                 .await?;
@@ -216,8 +358,11 @@ async fn change(State(a): State<App>, h: HeaderMap, Json(v): Json<Change>) -> Re
                 return Err(Error(StatusCode::NOT_FOUND));
             }
             if !enabled {
-                tx.execute("DELETE FROM sessions WHERE account_id=$1", &[&account])
-                    .await?;
+                tx.execute(
+                    "UPDATE sessions SET deleted=true WHERE NOT deleted AND account_id=$1",
+                    &[&account],
+                )
+                .await?;
             }
             (
                 if enabled {
@@ -233,21 +378,24 @@ async fn change(State(a): State<App>, h: HeaderMap, Json(v): Json<Change>) -> Re
             if !password_ok(&password) {
                 return Err(Error(StatusCode::BAD_REQUEST));
             }
-            let changed = tx.execute("UPDATE accounts SET password_hash=crypt($2,gen_salt('bf',12)) WHERE id=$1 AND NOT admin", &[&account,&password]).await?;
+            let changed = tx.execute("UPDATE accounts SET password_hash=crypt($2,gen_salt('bf',12)) WHERE id=$1 AND NOT deleted AND NOT admin", &[&account,&password]).await?;
             if changed == 0 {
                 return Err(Error(StatusCode::NOT_FOUND));
             }
-            tx.execute("DELETE FROM sessions WHERE account_id=$1", &[&account])
-                .await?;
+            tx.execute(
+                "UPDATE sessions SET deleted=true WHERE NOT deleted AND account_id=$1",
+                &[&account],
+            )
+            .await?;
             ("account.reset_password", account, None)
         }
         Change::SessionHours { hours } => {
             tx.execute(
-                "UPDATE app_settings SET session_hours=$1 WHERE singleton",
+                "UPDATE app_settings SET session_hours=$1 WHERE singleton AND NOT deleted",
                 &[&hours],
             )
             .await?;
-            ("settings.session_hours", i64::from(hours), None)
+            ("settings.session_hours", hours.to_string(), None)
         }
         Change::Account { name, password } => {
             if !password_ok(&password) {
@@ -257,16 +405,18 @@ async fn change(State(a): State<App>, h: HeaderMap, Json(v): Json<Change>) -> Re
             ("account.create", row.get(0), None)
         }
         Change::DeleteConnection { id } => {
-            let changed = tx.execute("UPDATE connections SET deleted_at=now(), enabled=false, encrypted_dsn=decode('','hex') WHERE id=$1 AND deleted_at IS NULL", &[&id]).await?;
+            let changed = tx.execute("UPDATE connections SET deleted=true, enabled=false, encrypted_dsn=decode('','hex') WHERE id=$1 AND deleted IS FALSE", &[&id]).await?;
             if changed == 0 {
                 return Err(Error(StatusCode::NOT_FOUND));
             }
             tx.execute(
-                "DELETE FROM connection_read_grants WHERE connection_id=$1",
+                "UPDATE connection_read_grants SET deleted=true WHERE NOT deleted AND NOT deleted AND connection_id=$1",
                 &[&id],
             )
             .await?;
-            ("connection.delete", id, Some(id))
+            tx.execute("UPDATE connection_group_members SET deleted=true WHERE connection_id=$1 AND NOT deleted", &[&id]).await?;
+            tx.execute("UPDATE account_tool_grants SET deleted=true WHERE connection_id=$1 AND NOT deleted", &[&id]).await?;
+            ("connection.delete", id.clone(), Some(id))
         }
         Change::EditConnection {
             id,
@@ -279,14 +429,14 @@ async fn change(State(a): State<App>, h: HeaderMap, Json(v): Json<Change>) -> Re
                 .execute(
                     "UPDATE connections SET name=trim($2), environment=$3, enabled=$4,
                  encrypted_dsn=CASE WHEN nullif($5::text,'') IS NULL THEN encrypted_dsn
-                 ELSE pgp_sym_encrypt($5,$6,'cipher-algo=aes256') END WHERE id=$1 AND deleted_at IS NULL",
+                 ELSE pgp_sym_encrypt($5,$6,'cipher-algo=aes256') END WHERE id=$1 AND deleted IS FALSE",
                     &[&id, &name, &environment, &enabled, &dsn, a.key.as_ref()],
                 )
                 .await?;
             if updated == 0 {
                 return Err(Error(StatusCode::NOT_FOUND));
             }
-            ("connection.edit", id, Some(id))
+            ("connection.edit", id.clone(), Some(id))
         }
         Change::Connection {
             name,
@@ -311,16 +461,21 @@ async fn change(State(a): State<App>, h: HeaderMap, Json(v): Json<Change>) -> Re
             account,
             connection,
             allow,
+            level,
         } => {
             if allow {
-                tx.execute(
-                    "INSERT INTO connection_read_grants SELECT $1,id FROM connections WHERE id=$2 AND deleted_at IS NULL FOR SHARE ON CONFLICT DO NOTHING",
-                    &[&account, &connection],
+                verify_account(&tx, &account).await?;
+                let affected = tx.execute(
+                    "INSERT INTO connection_read_grants(account_id,connection_id,access_level) SELECT $1,id,$3 FROM connections WHERE id=$2 AND deleted IS FALSE FOR SHARE ON CONFLICT(account_id,connection_id) WHERE deleted IS FALSE DO UPDATE SET access_level=excluded.access_level",
+                    &[&account, &connection, &level.as_deref().unwrap_or("read")],
                 )
                 .await?;
+                if affected == 0 {
+                    return Err(Error(StatusCode::BAD_REQUEST));
+                }
             } else {
                 tx.execute(
-                    "DELETE FROM connection_read_grants WHERE account_id=$1 AND connection_id=$2",
+                    "UPDATE connection_read_grants SET deleted=true WHERE NOT deleted AND NOT deleted AND account_id=$1 AND connection_id=$2",
                     &[&account, &connection],
                 )
                 .await?;
@@ -333,7 +488,7 @@ async fn change(State(a): State<App>, h: HeaderMap, Json(v): Json<Change>) -> Re
         }
     };
     tx.execute(
-        "INSERT INTO admin_events(actor,action,subject,connection_id) VALUES($1,$2,$3,$4)",
+        "INSERT INTO admin_events(actor_id,action,subject,connection_id) VALUES($1,$2,$3,$4)",
         &[&actor, &action, &subject, &conn],
     )
     .await?;
@@ -350,6 +505,8 @@ struct Config {
     secret: String,
     origin: String,
     initial_admin_password: Option<String>,
+    #[serde(default)]
+    trusted_proxies: Vec<IpAddr>,
 }
 fn load_config() -> std::result::Result<Config, Box<dyn std::error::Error>> {
     let explicit = env::var_os("DBW_CONFIG");
@@ -363,10 +520,39 @@ fn load_config() -> std::result::Result<Config, Box<dyn std::error::Error>> {
             secret: env::var("DBW_SECRET")?,
             origin: env::var("DBW_ORIGIN")?,
             initial_admin_password: env::var("DBW_ADMIN_PASSWORD").ok(),
+            trusted_proxies: Vec::new(),
         }),
         Err(e) => Err(e.into()),
     }
 }
+fn valid_id(id: &str, prefix: &str) -> bool {
+    id.len() == 12 && id.starts_with(prefix) && id.as_bytes()[2..].iter().all(u8::is_ascii_digit)
+}
+
+async fn schema_version(
+    client: &impl tokio_postgres::GenericClient,
+) -> std::result::Result<i32, Box<dyn std::error::Error>> {
+    let marker: bool = client
+        .query_one(
+            "SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public'
+           AND table_name='app_settings' AND column_name='schema_version')",
+            &[],
+        )
+        .await?
+        .get(0);
+    if !marker {
+        return Err("dbwong schema V0000 missing. Run dbwong migrate against an empty database; legacy schemas require a separate data conversion.".into());
+    }
+    let version: i32 = client
+        .query_one(
+            "SELECT schema_version FROM app_settings WHERE singleton AND NOT deleted",
+            &[],
+        )
+        .await?
+        .get(0);
+    Ok(version)
+}
+
 #[tokio::main]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let config = load_config()?;
@@ -385,34 +571,53 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     {
         return Err("configure HTTPS origin or local development origin".into());
     }
+    let command = env::args().nth(1);
     let mut db = pool.get().await?;
-    let tx = db.transaction().await?;
-    tx.execute("SELECT pg_advisory_xact_lock(146421776)", &[])
-        .await?;
-    tx.batch_execute(include_str!("../migrations/001.sql"))
-        .await?;
-    tx.batch_execute(include_str!("../migrations/002.sql"))
-        .await?;
-    tx.batch_execute(include_str!("../migrations/003.sql"))
-        .await?;
-    tx.batch_execute(include_str!("../migrations/004.sql"))
-        .await?;
-    tx.batch_execute(include_str!("../migrations/005.sql"))
-        .await?;
-    if !tx
-        .query_one("SELECT EXISTS(SELECT 1 FROM accounts WHERE admin)", &[])
-        .await?
-        .get::<_, bool>(0)
-    {
-        let pw = config
-            .initial_admin_password
-            .ok_or("initial_admin_password required for first startup")?;
-        if !password_ok(&pw) {
-            return Err("initial admin password requires 12–72 bytes".into());
+    if command.as_deref() == Some("migrate") {
+        let tx = db.transaction().await?;
+        tx.query_one("SELECT pg_advisory_xact_lock(146421776)", &[])
+            .await?;
+        let exists: bool = tx
+            .query_one("SELECT to_regclass('public.app_settings') IS NOT NULL", &[])
+            .await?
+            .get(0);
+        if !exists {
+            tx.batch_execute(include_str!("../migrations/000.sql"))
+                .await?;
         }
-        tx.execute("INSERT INTO accounts(name,password_hash,admin) VALUES('admin',crypt($1,gen_salt('bf',12)),true)",&[&pw]).await?;
+        match schema_version(&*tx).await? {
+            0 => {
+                tx.batch_execute(include_str!("../migrations/001.sql"))
+                    .await?
+            }
+            1 => {}
+            _ => return Err("unsupported dbwong schema version".into()),
+        }
+        if !tx
+            .query_one(
+                "SELECT EXISTS(SELECT 1 FROM accounts WHERE admin AND NOT deleted)",
+                &[],
+            )
+            .await?
+            .get::<_, bool>(0)
+        {
+            let pw = config
+                .initial_admin_password
+                .ok_or("initial_admin_password required for first startup")?;
+            if !password_ok(&pw) {
+                return Err("initial admin password requires 12–72 bytes".into());
+            }
+            tx.execute("INSERT INTO accounts(name,password_hash,admin) VALUES('admin',crypt($1,gen_salt('bf',12)),true)",&[&pw]).await?;
+        }
+        tx.commit().await?;
+        return Ok(());
     }
-    tx.commit().await?;
+    if command.is_some() {
+        return Err("unsupported command; use dbwong migrate or dbwong".into());
+    }
+    if schema_version(&**db).await? != 1 {
+        return Err("apply the current schema with dbwong migrate before starting".into());
+    }
     drop(db);
     let app = Router::new()
         .route("/", get(page))
@@ -424,14 +629,63 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .route("/api/me", get(profile::current))
         .route("/api/me/password", post(profile::change))
         .route("/api/connections", get(catalog))
+        .route("/api/connections/query", post(client::query::read))
+        .route("/api/connections/cancel", post(client::cancel::cancel))
+        .route(
+            "/api/connections/transaction",
+            post(client::transactions::handle),
+        )
+        .route("/api/connections/history", get(client::history::list))
+        .route(
+            "/api/connections/capabilities",
+            post(client::access::capabilities),
+        )
+        .route("/api/connections/metadata", post(client::metadata::browse))
+        .route("/api/connections/browse", post(client::nosql::browse))
+        .route("/api/connections/table", post(client::table::handle))
+        .route(
+            "/api/scripts",
+            get(client::scripts::mine).post(client::scripts::save),
+        )
+        .route(
+            "/api/scripts/{id}/revisions/{revision}",
+            get(client::scripts::read),
+        )
+        .route("/api/admin/scripts", get(client::scripts::all))
+        .route(
+            "/api/admin/scripts/{id}/revisions/{revision}",
+            get(client::scripts::inspect),
+        )
+        .route(
+            "/api/admin/sources",
+            get(admin::sources::caller).post(admin::sources::save),
+        )
+        .route("/api/agent/tool-calls", post(client::tools::dispatch))
+        .route(
+            "/api/admin/tools",
+            get(client::tools::list).post(client::tools::grant),
+        )
         .route("/api/admin/audit", get(audit::list))
         .route("/api/admin/probe", post(probe::probe))
         .route("/api/admin", get(overview).post(change))
         .with_state(App {
             pool,
+            runs: Arc::default(),
+            transactions: Arc::default(),
             key: Arc::new(key),
             origin: Arc::new(origin),
+            trusted_proxies: Arc::new(
+                config
+                    .trusted_proxies
+                    .into_iter()
+                    .map(|ip| ip.to_canonical())
+                    .collect(),
+            ),
         });
-    axum::serve(tokio::net::TcpListener::bind("0.0.0.0:8080").await?, app).await?;
+    axum::serve(
+        tokio::net::TcpListener::bind("0.0.0.0:8080").await?,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
