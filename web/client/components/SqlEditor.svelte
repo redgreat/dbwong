@@ -4,6 +4,7 @@
   import { EditorState } from '@codemirror/state';
   import { EditorView, keymap } from '@codemirror/view';
   import { sql, PostgreSQL, MySQL, MSSQL } from '@codemirror/lang-sql';
+  import { gotoLine, openSearchPanel } from '@codemirror/search';
   import { format } from 'sql-formatter';
   import { downloadSql } from '../sqlFile.js';
 
@@ -78,6 +79,8 @@
   <button class="secondary" type="button" disabled={disabled || !selectionLength} onclick={() => runSelection(run,true)}>执行选区</button>
   {#if script}<button class="secondary" type="button" {disabled} onclick={() => script(editor.state.doc.toString())}>执行脚本</button>{/if}
   {#if explain}<button class="secondary" type="button" {disabled} onclick={() => runSelection(explain)}>执行计划</button>{/if}
+  <button class="secondary" type="button" onclick={() => openSearchPanel(editor)}>查找替换</button>
+  <button class="secondary" type="button" onclick={() => gotoLine(editor)}>跳转行号</button>
   <button class="secondary" type="button" onclick={formatDraft}>格式化</button>
   <button class="secondary" type="button" disabled={!draft} onclick={saveDraft}>保存 SQL 文件</button>
   <label class="secondary sql-file">打开 SQL 文件<input type="file" accept=".sql,text/plain" onchange={openFile}></label>

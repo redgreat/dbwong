@@ -1,6 +1,6 @@
 [package]
 name = "dbwong-client"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 
 [dependencies]
@@ -11,3 +11,6 @@ serde = { version = "1", features = ["derive"] }
 semver = "1"
 sha2 = "0.10"
 tray-icon = "0.19"
+
+[build-dependencies]
+winres = "0.1"

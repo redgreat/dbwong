@@ -63,6 +63,14 @@ fn dialog(message: &str, flags: u32) -> i32 {
 fn main() {
     let smoke = std::env::args().nth(1).as_deref() == Some("--smoke-test");
     if let Err(error) = run(smoke) {
+        if let Some(base) = std::env::var_os("LOCALAPPDATA") {
+            let dir = PathBuf::from(base).join("dbwong-client");
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::write(
+                dir.join("startup-error.log"),
+                format!("{:?} {error:#}\n", std::time::SystemTime::now()),
+            );
+        }
         if smoke {
             std::process::exit(1);
         }
@@ -102,6 +110,7 @@ fn run(smoke: bool) -> Result<(), Failure> {
     let proxy = events.create_proxy();
     let window = WindowBuilder::new()
         .with_title("数据库工作台 · dbwong")
+        .with_window_icon(Some(preferences::window_icon()?))
         .with_visible(!smoke)
         .with_inner_size(tao::dpi::LogicalSize::new(1280, 820))
         .build(&events)?;
@@ -110,6 +119,7 @@ fn run(smoke: bool) -> Result<(), Failure> {
     let root = PathBuf::from(profile).join("dbwong-client");
     let preference_path = root.join("close-mode");
     let profile = root.join("WebView2");
+    std::fs::create_dir_all(&profile)?;
     let mut context = wry::WebContext::new(Some(profile));
     let settings_proxy = proxy.clone();
     let settings_origin = origin.clone();

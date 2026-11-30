@@ -63,6 +63,14 @@ pub enum Action {
     Quit,
 }
 
+pub fn window_icon() -> Result<tao::window::Icon, Failure> {
+    Ok(tao::window::Icon::from_rgba(
+        include_bytes!("../assets/tray.rgba").to_vec(),
+        32,
+        32,
+    )?)
+}
+
 pub fn tray(window: &Window, events: &EventLoop<Action>) -> Result<(TrayIcon, Menu), Failure> {
     let tray_menu = Menu::new();
     let show = MenuItem::new("显示主窗口", true, None);
@@ -128,6 +136,7 @@ pub fn settings(
 ) -> Result<(WebView, Window), Failure> {
     let window = WindowBuilder::new()
         .with_title("客户端设置")
+        .with_window_icon(Some(window_icon()?))
         .with_visible(visible)
         .with_inner_size(LogicalSize::new(660, 690))
         .with_min_inner_size(LogicalSize::new(400, 400))
