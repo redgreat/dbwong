@@ -1,11 +1,12 @@
 <script>
+  import { untrack } from 'svelte';
   let {
     title, rows, columns, actions, create, refresh, refreshing = false,
-    query = $bindable(''), extra, toolbar, more, empty = '暂无记录'
+    query = $bindable(''), onSearch, extra, toolbar, more, empty = '暂无记录'
   } = $props();
 
   const pageSize = 10;
-  let draft = $state('');
+  let draft = $state(untrack(() => query));
   let page = $state(1);
   const pages = $derived(Math.max(1, Math.ceil(rows.length / pageSize)));
   const current = $derived(Math.min(page, pages));
@@ -14,16 +15,18 @@
 
   function search(event) {
     event.preventDefault();
+    if (onSearch && refreshing) return;
     query = draft.trim();
     page = 1;
+    onSearch?.(query);
   }
 </script>
 
 <section class="resource">
   <div class="list-toolbar">
     <form class="list-search" onsubmit={search} role="search" aria-label={title}>
-      <label class="query">查询<input bind:value={draft} placeholder={'搜索' + title}></label>
-      <button type="submit">搜索</button>
+      <label class="query">查询<input bind:value={draft} maxlength={onSearch ? 160 : undefined} placeholder={'搜索' + title}></label>
+      <button type="submit" disabled={!!onSearch && refreshing}>搜索</button>
     </form>
     <div class="row-actions">
       {@render toolbar?.()}

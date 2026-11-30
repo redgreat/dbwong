@@ -216,10 +216,49 @@ call(dba, f"/api/admin/scripts/{script_id}/revisions/1", expected=403)
 assert call(admin, f"/api/admin/scripts/{script_id}/revisions/1")["body"] == "SELECT 1"
 update = {**draft, "id": script_id, "base_revision": 1, "title": "second", "body": "SELECT 2"}
 assert call(dba, "/api/scripts", update)["revision"] == 2
+latest_script_url = f"/api/scripts/{script_id}/latest"
+assert call(dba, latest_script_url)["body"] == "SELECT 2"
+assert call(dba, latest_script_url)["revision"] == 2
+call(other, latest_script_url, expected=404)
 call(dba, "/api/scripts", update, 409)
 assert call(dba, revision_url)["title"] == "initial"
 assert any(event["action"] == "script.inspect" for event in call(admin, "/api/admin/audit")["events"])
 print("PASS: private scripts, immutable revisions, update conflict and admin inspection audit")
+for version in range(3, 27):
+    assert call(dba, "/api/scripts", {**update, "base_revision": version - 1})["revision"] == version
+for index in range(26):
+    call(dba, "/api/scripts", {**draft, "title": f"noise {index}", "engine": "mysql"})
+assert not any(row["id"] == script_id for row in call(dba, "/api/scripts")["entries"])
+assert [row["id"] for row in call(dba, "/api/scripts?q=SECOND&engine=postgres")["entries"]] == [script_id]
+assert call(dba, "/api/scripts?q=%25")["entries"] == []
+assert call(dba, "/api/scripts?q=second&engine=mysql")["entries"] == []
+filtered_scripts = call(dba, "/api/scripts?q=noise&engine=mysql")
+assert len(filtered_scripts["entries"]) == 25 and filtered_scripts["next_before"]
+next_scripts = call(dba, "/api/scripts?q=noise&engine=mysql&before=" + filtered_scripts["next_before"])
+assert [row["title"] for row in next_scripts["entries"]] == ["noise 0"]
+assert next_scripts["next_before"] is None
+assert call(other, "/api/scripts?q=second")["entries"] == []
+call(dba, "/api/scripts?engine=redis", expected=400)
+catalog_url = f"/api/scripts/{script_id}/revisions"
+catalog = call(dba, catalog_url)
+assert [row["revision"] for row in catalog["entries"]] == list(range(26, 1, -1))
+assert catalog["next_before"] == 2
+assert all(set(row) == {"revision", "title", "created_at"} for row in catalog["entries"])
+assert [row["revision"] for row in call(dba, catalog_url + "?before=2")["entries"]] == [1]
+assert call(dba, catalog_url + "?before=1") == {"entries": [], "next_before": None}
+call(other, catalog_url, expected=404)
+print("PASS: personal script search before pagination, engine filter and private revision cursor")
+owner_name = call(dba, "/api/me")["name"]
+call(dba, "/api/admin/scripts?q=second", expected=403)
+assert [row["id"] for row in call(admin, f"/api/admin/scripts?q={owner_name}&engine=postgres")["entries"]] == [script_id]
+assert [row["id"] for row in call(admin, "/api/admin/scripts?q=second")["entries"]] == [script_id]
+admin_catalog_url = catalog_url.replace("/api/scripts/", "/api/admin/scripts/")
+call(dba, admin_catalog_url, expected=403)
+assert call(admin, admin_catalog_url) == catalog
+assert call(admin, admin_catalog_url + "?before=2") == call(dba, catalog_url + "?before=2")
+assert any(event["action"] == "script.catalog" and event["subject"] == script_id
+           for event in call(admin, "/api/admin/audit")["events"])
+print("PASS: admin script search by owner and title, catalogue pagination, access and audit")
 release = call(dba, "/api/releases", {"script": script_id, "revision": 1})
 release_url = "/api/releases/" + release["id"]
 assert call(dba, release_url)["body"] == "SELECT 1"

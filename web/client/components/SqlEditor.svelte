@@ -5,6 +5,7 @@
   import { EditorView, keymap } from '@codemirror/view';
   import { sql, PostgreSQL, MySQL, MSSQL } from '@codemirror/lang-sql';
   import { format } from 'sql-formatter';
+  import { downloadSql } from '../sqlFile.js';
 
   let { engine, draft, onDraft, run, explain, script, disabled, schema, objects, report } = $props();
   const dialects = { postgres: PostgreSQL, mysql: MySQL, mssql: MSSQL };
@@ -12,10 +13,20 @@
   let host;
   let editor;
   let opening = false;
+  let selectionLength = $state(0);
+  function updateSelection(state) {
+    const {from,to} = state.selection.main;
+    selectionLength = state.sliceDoc(from,to).trim().length;
+  }
 
-  function runSelection(action = run) {
+  function saveDraft() {
+    downloadSql(editor.state.doc.toString(), '查询草稿.sql');
+  }
+
+  function runSelection(action = run, onlySelected = false) {
     if (disabled) return;
     const selected = editor.state.sliceDoc(editor.state.selection.main.from, editor.state.selection.main.to);
+    if (onlySelected && !selected.trim()) return;
     void action(selected.trim() || editor.state.doc.toString());
   }
 
@@ -52,6 +63,7 @@
           EditorView.contentAttributes.of({ 'aria-label': 'SQL 编辑器' }),
           EditorView.updateListener.of(update => {
             if (update.docChanged) onDraft(update.state.doc.toString());
+            if (update.selectionSet || update.docChanged) updateSelection(update.state);
           })
         ]
       }),
@@ -63,9 +75,11 @@
 
 <div class="row-actions editor-toolbar">
   <button type="button" {disabled} onclick={() => runSelection()}>执行查询</button>
+  <button class="secondary" type="button" disabled={disabled || !selectionLength} onclick={() => runSelection(run,true)}>执行选区</button>
   {#if script}<button class="secondary" type="button" {disabled} onclick={() => script(editor.state.doc.toString())}>执行脚本</button>{/if}
   {#if explain}<button class="secondary" type="button" {disabled} onclick={() => runSelection(explain)}>执行计划</button>{/if}
   <button class="secondary" type="button" onclick={formatDraft}>格式化</button>
+  <button class="secondary" type="button" disabled={!draft} onclick={saveDraft}>保存 SQL 文件</button>
   <label class="secondary sql-file">打开 SQL 文件<input type="file" accept=".sql,text/plain" onchange={openFile}></label>
 </div>
 <div class="sql-editor" bind:this={host}></div>

@@ -1,9 +1,40 @@
 <script>
   let { result } = $props();
   let copied = $state(false);
+  let search = $state('');
+  let sortColumn = $state(-1);
+  let ascending = $state(true);
+  let hidden = $state([]);
+  const columns = $derived((result?.columns ?? []).flatMap((name,index) => hidden.includes(index) ? [] : [{name,index}]));
+  function toggleColumn(index) {
+    hidden = hidden.includes(index) ? hidden.filter(item => item !== index) : [...hidden,index];
+    if (hidden.includes(sortColumn)) sortColumn = -1;
+    copied = false;
+  }
+  const visible = $derived.by(() => {
+    const term = search.trim().toLowerCase();
+    const rows = (result?.rows ?? []).filter(row => !term || columns.some(({index}) => String(row[index] ?? 'NULL').toLowerCase().includes(term)));
+    if (sortColumn < 0) return rows;
+    return rows.sort((a,b) => {
+      if (a[sortColumn] == null) return b[sortColumn] == null ? 0 : 1;
+      if (b[sortColumn] == null) return -1;
+      return String(a[sortColumn]).localeCompare(String(b[sortColumn]), undefined, {numeric:true}) * (ascending ? 1 : -1);
+    });
+  });
+  function sort(index) {
+    ascending = sortColumn === index ? !ascending : true;
+    sortColumn = index;
+    copied = false;
+  }
+  function resetView() {
+    hidden = [];
+    sortColumn = -1;
+    search = '';
+    copied = false;
+  }
   async function copy() {
     const escape = value => String(value ?? 'NULL').replaceAll('\t', ' ').replaceAll('\r', ' ').replaceAll('\n', ' ');
-    const lines = [result.columns, ...result.rows].map(row => row.map(escape).join('\t'));
+    const lines = [result.columns, ...visible].map(row => columns.map(({index}) => escape(row[index])).join('\t'));
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
       copied = true;
@@ -16,13 +47,28 @@
     <p role="status">{result.affected === null || result.affected === undefined ? "返回 " + result.rows.length + " 行" : "影响 " + result.affected + " 行"}{result.truncated ? '，结果已截断' : ''}
       {result.elapsed_ms !== undefined ? ' · ' + result.elapsed_ms + ' ms' : ''}
       {result.request ? ' · ' + result.request : ''}</p>
-    {#if result.columns.length}<button class="secondary" onclick={copy}>{copied ? '已复制' : '复制结果'}</button>{/if}
+    {#if result.columns.length}<div class="row-actions result-tools">
+      <input aria-label="筛选结果预览" placeholder="筛选结果预览" bind:value={search} oninput={() => { copied = false; }}>
+      <details class="result-columns"><summary>显示列</summary>
+        {#each result.columns as name,index}
+          <label><input type="checkbox" checked={!hidden.includes(index)} disabled={!hidden.includes(index) && columns.length === 1}
+            onchange={() => toggleColumn(index)}>{name || '列 ' + (index + 1)}</label>
+        {/each}
+      </details>
+      {#if search || hidden.length || sortColumn >= 0}
+        <button class="secondary" onclick={resetView}>重置视图</button>
+      {/if}
+      <button class="secondary" onclick={copy}>{copied ? '已复制' : '复制当前结果'}</button>
+    </div>{/if}
   </div>
   {#if result.columns.length}
+    {#if search.trim()}<p>显示 {visible.length} / {result.rows.length} 行预览</p>{/if}
     <div class="table-scroll">
       <table aria-label="查询结果">
-        <thead><tr>{#each result.columns as column, index}<th scope="col" title={result.types?.[index]}>{column}</th>{/each}</tr></thead>
-        <tbody>{#each result.rows as row}<tr>{#each row as value}<td>{value ?? 'NULL'}</td>{/each}</tr>{/each}</tbody>
+        <thead><tr>{#each columns as {name:heading,index} (index)}<th scope="col" title={result.types?.[index]} aria-sort={index === sortColumn ? (ascending ? 'ascending' : 'descending') : undefined}>
+          <button class="secondary result-sort" onclick={() => sort(index)}>{heading}{index === sortColumn ? (ascending ? ' ↑' : ' ↓') : ''}</button>
+        </th>{/each}</tr></thead>
+        <tbody>{#each visible as row}<tr>{#each columns as {index} (index)}<td>{row[index] ?? 'NULL'}</td>{/each}</tr>{/each}</tbody>
       </table>
     </div>
   {/if}

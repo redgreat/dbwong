@@ -1,6 +1,7 @@
 <script>
   import { environment } from '../shared/display.js';
   import { api } from '../shared/api.js';
+  import Modal from '../shared/components/Modal.svelte';
   import ObjectTree from './components/ObjectTree.svelte';
   import SqlEditor from './components/SqlEditor.svelte';
   import TableData from './components/TableData.svelte';
@@ -10,21 +11,102 @@
   import QueryHistory from './components/QueryHistory.svelte';
   import './workbench.css';
 
-  let { data, refreshPage, refreshing, report } = $props();
+  let { data, refreshPage, refreshing, report, sidebarOpen, toggleSidebar, username } = $props();
   let search = $state('');
+  let engineFilter = $state('');
+  let environmentFilter = $state('');
+  const engines = $derived([...new Set(data.connections.map(row => row.engine))].sort());
   let tabs = $state([]);
   let activeId = $state(null);
   let nextTab = 0;
-  const active = $derived(tabs.find(tab => tab.id === activeId));
-  const connections = $derived(data.connections.filter(row =>
-    [row.name, row.engine, environment(row.environment)].some(value => value.toLowerCase().includes(search.trim().toLowerCase()))
-  ));
+  let closedTabs = $state([]);
+  let renameId = $state(null);
+  let renameTitle = $state('');
+  let cloudTab = $state(null);
+  let cloudTitle = $state('');
+  let cloudBusy = $state(false);
+  let cloudAsNew = $state(false);
 
-  async function open(connection, force = false) {
+  export function openSavedScript(connectionId, script) {
+    const connection = data.connections.find(row => row.id === connectionId && row.engine === script.engine);
+    if (!connection) {
+      report('当前目录中没有该脚本引擎可用的目标连接。',true);
+      return false;
+    }
+    void open(connection,true,script.body,null,script.title,script.cloud);
+    return true;
+  }
+
+  function startCloudSave(tab) {
+    cloudTab = tab;
+    cloudAsNew = false;
+    cloudTitle = tab.cloud?.title ?? tab.title;
+  }
+
+  async function saveCloud(event) {
+    event.preventDefault();
+    if (cloudBusy || !cloudTab || !cloudTitle.trim()) return;
+    const tab = cloudTab;
+    cloudBusy = true;
+    try {
+      const title = cloudTitle.trim();
+      const base = cloudAsNew ? null : tab.cloud;
+      const saved = await api('/api/scripts',{id:base?.id,base_revision:base?.revision,
+        title,engine:tab.connection.engine,body:tab.draft});
+      tab.cloud = {...saved,title};
+      cloudTab = null;
+      report('已保存云脚本 v' + saved.revision);
+    } catch (error) {
+      report(error.status === 409 ? '云脚本已有新版本。原稿已保留，可另存为新脚本。' : error.message,true);
+    } finally { cloudBusy = false; }
+  }
+  const restorable = $derived(closedTabs.find(tab => data.connections.some(row => row.id === tab.connectionId)));
+
+  function restoreTab() {
+    if (!restorable) return;
+    const saved = restorable;
+    closedTabs = closedTabs.filter(tab => tab !== saved);
+    const connection = data.connections.find(row => row.id === saved.connectionId);
+    void open(connection,true,saved.draft,saved.object,saved.title,saved.cloud);
+  }
+
+  function saveTabTitle(event, tab) {
+    event.preventDefault();
+    tab.title = renameTitle.trim();
+    renameId = null;
+  }
+
+  function openHistory(entry) {
+    const connection = data.connections.find(row => row.id === entry.connection);
+    if (!connection) {
+      report('当前目录中没有这条历史对应的连接。', true);
+      return;
+    }
+    void open(connection,true,entry.sql);
+  }
+  const active = $derived(tabs.find(tab => tab.id === activeId));
+  const favoriteKey = $derived('dbwong-favorites:' + username);
+  let favorites = $state([]);
+  $effect(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(favoriteKey) ?? '[]');
+      favorites = Array.isArray(stored) ? stored.filter(id => typeof id === 'string') : [];
+    } catch { favorites = []; }
+  });
+  function toggleFavorite(id) {
+    favorites = favorites.includes(id) ? favorites.filter(item => item !== id) : [...favorites,id];
+    try { localStorage.setItem(favoriteKey, JSON.stringify(favorites)); } catch {}
+  }
+  const connections = $derived(data.connections.filter(row =>
+    (!engineFilter || row.engine === engineFilter) && (!environmentFilter || row.environment === environmentFilter) &&
+    [row.name, row.engine, environment(row.environment)].some(value => value.toLowerCase().includes(search.trim().toLowerCase()))
+  ).sort((a,b) => Number(favorites.includes(b.id)) - Number(favorites.includes(a.id))));
+
+  async function open(connection, force = false, draft = '', object = null, title = '', cloud = null) {
     const existing = tabs.find(tab => tab.connection.id === connection.id);
     if (existing && !force) { activeId = existing.id; return; }
     const id = ++nextTab;
-    tabs.push({id, connection, draft:'', mode:'read', historyOpen:false, transaction:null, result:null, error:'', loading:true, running:false, capabilities:null, object:null});
+    tabs.push({id, connection, draft, title, cloud, mode:'read', historyOpen:false, transaction:null, result:null, error:'', loading:true, running:false, capabilities:null, object});
     const tab = tabs[tabs.length - 1];
     activeId = id;
     try { tab.capabilities = await api('/api/connections/capabilities', {connection:connection.id}); }
@@ -32,9 +114,33 @@
     finally { tab.loading = false; }
   }
 
+  function qualifiedName(connection, schema, object) {
+    const quote = connection.engine === 'mysql'
+      ? value => '`' + value.replaceAll('`','``') + '`'
+      : connection.engine === 'mssql'
+        ? value => '[' + value.replaceAll(']',']]') + ']'
+        : value => '"' + value.replaceAll('"','""') + '"';
+    return quote(schema) + '.' + quote(object);
+  }
+
+  function queryObject(connection, schema, object) {
+    void open(connection,true,'SELECT * FROM ' + qualifiedName(connection,schema,object) + ';');
+  }
+
+  async function copyObject(connection, schema, object) {
+    try {
+      await navigator.clipboard.writeText(qualifiedName(connection,schema,object));
+      report('已复制限定对象名');
+    } catch { report('无法写入剪贴板。',true); }
+  }
+
   function close(id) {
     const index = tabs.findIndex(tab => tab.id === id);
     if (index < 0 || tabs[index].running || tabs[index].transaction) return;
+    const tab = tabs[index];
+    closedTabs = [{connectionId:tab.connection.id,draft:tab.draft,title:tab.title,cloud:$state.snapshot(tab.cloud),
+      object:tab.object?.loading ? null : $state.snapshot(tab.object)}, ...closedTabs].slice(0,10);
+    if (renameId === id) renameId = null;
     tabs.splice(index, 1);
     if (id === activeId) activeId = tabs[Math.max(0,index - 1)]?.id ?? null;
   }
@@ -99,35 +205,70 @@
   }
 </script>
 
-<div class="workbench">
-  <section class="workbench-connections" aria-label="连接与对象">
+<div class="workbench" class:sidebar-hidden={!sidebarOpen && !!active} class:history-visible={!!active?.historyOpen}>
+  <section class="workbench-connections" aria-label="连接与对象" hidden={!sidebarOpen && !!active}>
     <div class="panel-heading"><h2>数据库连接</h2><button class="secondary" disabled={refreshing} onclick={refreshPage}>刷新</button></div>
     <label>查询<input bind:value={search} placeholder="搜索数据库连接"></label>
+    <div class="connection-filters">
+      <select aria-label="按引擎筛选连接" bind:value={engineFilter}>
+        <option value="">全部引擎</option>{#each engines as engine}<option value={engine}>{engine}</option>{/each}
+      </select>
+      <select aria-label="按环境筛选连接" bind:value={environmentFilter}>
+        <option value="">全部环境</option><option value="test">测试</option><option value="production">生产</option>
+      </select>
+    </div>
+    <div class="connection-tree">
     {#each connections as connection (connection.id)}
-      <button class="secondary connection-item" aria-pressed={active?.connection.id === connection.id} onclick={() => open(connection)}>
-        <span>{connection.name}</span><small>{connection.engine} · {environment(connection.environment)}</small>
-      </button>
-    {:else}<p>暂无可用连接</p>{/each}
-    {#if active}
-      {#key active.connection.id}
-        <ObjectTree connection={active.connection} canBrowse={active.capabilities?.metadata}
+      <div class="connection-node">
+        <button class="secondary connection-item" aria-pressed={active?.connection.id === connection.id} onclick={() => open(connection)}>
+          <span>{connection.name}</span><small>{connection.engine} · {environment(connection.environment)}</small>
+        </button>
+        <button class="secondary favorite" aria-pressed={favorites.includes(connection.id)}
+          aria-label={(favorites.includes(connection.id) ? '取消收藏 ' : '收藏 ') + connection.name}
+          onclick={() => toggleFavorite(connection.id)}>{favorites.includes(connection.id) ? '★' : '☆'}</button>
+      </div>
+      {#if active?.connection.id === connection.id}
+        <ObjectTree {connection} canBrowse={active.capabilities?.metadata} activeObject={active.object}
+          onQuery={(schema, object) => queryObject(connection, schema, object)}
+          onCopy={(schema, object) => copyObject(connection, schema, object)}
           onObject={(schema, object) => inspect(active, schema, object)} />
-      {/key}
-    {/if}
+      {/if}
+    {:else}<p>暂无可用连接</p>{/each}
+    </div>
   </section>
 
   <section class="workbench-main" aria-label="SQL 工作区">
+    <div class="workspace-command">
+      <button class="secondary" aria-pressed={sidebarOpen} onclick={toggleSidebar}>连接侧栏</button>
+      <button class="secondary" disabled={!restorable} onclick={restoreTab}>恢复关闭的标签</button>
+      {#if active}
+        <button class="secondary" onclick={() => open(active.connection,true)}>新建 SQL 标签</button>
+        {#if active.capabilities?.query}
+          <button class="secondary" disabled={!active.draft.trim()} onclick={() => startCloudSave(active)}>{active.cloud ? '保存云脚本版本' : '保存云脚本'}</button>
+        {/if}
+        <button class="secondary" disabled={active.loading || active.object?.loading} onclick={() => open(active.connection,true,active.draft,$state.snapshot(active.object))}>复制 SQL 标签</button>
+      {/if}
+    </div>
     {#if active}
       <div class="workbench-tabs" aria-label="SQL 标签">
         {#each tabs as tab (tab.id)}
           <div class="workbench-tab">
-            <button class="secondary" aria-pressed={tab.id === activeId} onclick={() => {activeId=tab.id}}>{tab.connection.name} · {environment(tab.connection.environment)} · {tab.id}</button>
+            <button class="secondary" aria-pressed={tab.id === activeId} onclick={() => {activeId=tab.id}}> {tab.title || tab.connection.name} · {environment(tab.connection.environment)} · {tab.id}</button>
+            <button class="secondary" aria-label={'重命名标签 ' + tab.id} onclick={() => { renameId=tab.id; renameTitle=tab.title; }}>✎</button>
             <button class="secondary" disabled={tab.running || !!tab.transaction} aria-label={'关闭标签 ' + tab.id} onclick={() => close(tab.id)}>×</button>
           </div>
         {/each}
-        <button class="secondary" onclick={() => open(active.connection,true)}>新建 SQL 标签</button>
       </div>
-      <h2>{active.connection.name} · {environment(active.connection.environment)}</h2>
+      {#if renameId !== null}
+        {@const tab = tabs.find(item => item.id === renameId)}
+        {#if tab}
+          <form class="tab-rename" onsubmit={(event) => saveTabTitle(event,tab)}>
+            <input aria-label="SQL 标签名称" placeholder="留空使用连接名称" maxlength="80" bind:value={renameTitle}>
+            <button>保存名称</button><button class="secondary" type="button" onclick={() => {renameId=null;}}>取消</button>
+          </form>
+        {/if}
+      {/if}
+      <div class="workspace-target">{active.connection.name} · {active.connection.engine} · {environment(active.connection.environment)}{#if active.object} · {active.object.schema}.{active.object.object}{/if}</div>
       {#if active.loading}<p role="status">正在检查连接权限…</p>{/if}
       {#if active.capabilities?.query}
         <div class="row-actions">
@@ -146,9 +287,6 @@
           <button class="secondary" onclick={() => {active.historyOpen = !active.historyOpen}}>查询历史</button>
         </div>
         {#if active.transaction}<p role="status">事务进行中 · 闲置 60 秒后自动结束{active.connection.engine === 'mysql' ? ' · DDL 请在事务外执行' : ''}</p>{/if}
-        {#if active.historyOpen}
-          <QueryHistory onSelect={(sql) => {active.draft=sql; active.historyOpen=false; active.editorVersion=(active.editorVersion ?? 0)+1;}} />
-        {/if}
         {#key [active.id, active.object?.schema, active.object?.object, active.object?.columns, active.editorVersion]}
           <SqlEditor engine={active.connection.engine} draft={active.draft}
             onDraft={(value) => { active.draft = value; }} run={(sql) => execute(active,sql)} explain={active.capabilities.explain && !active.transaction ? (sql) => execute(active,sql,true) : undefined}
@@ -186,14 +324,39 @@
         </div>
       {/if}
       {#if active.error}<p role="alert">{active.error}</p>{/if}
+      <section class="workspace-results" aria-label="查询输出">
+      <div class="workspace-results-heading">查询结果</div>
       {#key active.result}
         {#if active.result?.results}
           {#if active.result.failed_at}<p role="alert">第 {active.result.failed_at} 条语句失败（第 {active.result.failed_line} 行）。{active.result.partial_commit_possible ? 'MySQL DDL 可能已隐式提交，请核查目标库。' : '事务已回滚。'}</p>{/if}
           {#each active.result.results as item (item.statement + ":" + (item.result_set ?? 1))}
             <details open><summary>语句 {item.statement}（第 {item.line} 行）{item.result_set > 1 ? " · 结果 " + item.result_set : ""}</summary><ResultGrid result={item} /></details>
           {/each}
-        {:else}<ResultGrid result={active.result} />{/if}
+        {:else if active.result}<ResultGrid result={active.result} />
+        {:else}<p class="workspace-empty">执行 SQL 后在此查看结果。</p>{/if}
       {/key}
-    {:else}<p>请选择一个连接打开 SQL 工作区。</p>{/if}
+      </section>
+    {:else}<p class="workspace-empty">请选择一个连接打开 SQL 工作区。</p>{/if}
   </section>
+  {#if active?.historyOpen}
+    <section class="workspace-history" aria-label="查询历史面板">
+      <div class="panel-heading"><h2>查询历史</h2><button class="secondary" onclick={() => { active.historyOpen=false; }}>关闭</button></div>
+      <QueryHistory connection={active.connection.id} onSelect={openHistory} />
+    </section>
+  {/if}
 </div>
+
+{#if cloudTab}
+  <Modal title="保存云脚本" close={() => { if (!cloudBusy) cloudTab = null; }}>
+    <form onsubmit={saveCloud}>
+      <label>脚本名称<input bind:value={cloudTitle} maxlength="160" required></label>
+      {#if cloudTab.cloud && !cloudAsNew}<p>当前云版本 v{cloudTab.cloud.revision}</p>{/if}
+      <div class="row-actions">
+        {#if cloudTab.cloud && !cloudAsNew}<button class="secondary" type="button" disabled={cloudBusy} onclick={() => {
+          cloudAsNew = true;
+        }}>改为另存新脚本</button>{/if}
+        <button disabled={cloudBusy}>保存</button>
+      </div>
+    </form>
+  </Modal>
+{/if}

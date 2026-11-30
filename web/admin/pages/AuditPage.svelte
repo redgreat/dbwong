@@ -9,7 +9,7 @@
   const labels = {
     'account.change_password':'修改个人密码','account.create':'创建账号','account.enable':'恢复账号','account.disable':'停用账号',
     'account.reset_password':'重置密码','connection.create':'登记连接','connection.edit':'修改连接',
-    'query.denied':'拒绝查询','tool.denied':'拒绝工具调用','tool.grant':'分配工具','tool.revoke':'撤销工具','tool.start':'开始工具调用','tool.ok':'工具调用成功','tool.failed':'工具调用失败','tool.timeout':'工具调用超时','query.start':'开始查询','query.ok':'查询成功','query.cancelled':'查询已取消','query.failed':'查询失败','query.timeout':'查询超时','script.inspect':'查看脚本版本','connection.delete':'删除连接','connection.sources':'修改连接来源规则','account.sources':'修改账号白名单','release.submit':'提交发布审核','release.ai_review':'生成 AI 审核建议','release.approve':'通过发布审核','release.reject':'驳回发布审核','group.save':'维护分组','group.delete':'删除分组','group.grant':'分配分组','group.revoke':'撤销分组','read.grant':'授予读取','read.revoke':'撤销读取',
+    'query.denied':'拒绝查询','tool.denied':'拒绝工具调用','tool.grant':'分配工具','tool.revoke':'撤销工具','tool.start':'开始工具调用','tool.ok':'工具调用成功','tool.failed':'工具调用失败','tool.timeout':'工具调用超时','query.start':'开始查询','query.ok':'查询成功','query.cancelled':'查询已取消','query.failed':'查询失败','query.timeout':'查询超时','script.catalog':'查看脚本版本目录','script.inspect':'查看脚本版本','connection.delete':'删除连接','connection.sources':'修改连接来源规则','account.sources':'修改账号白名单','release.submit':'提交发布审核','release.ai_review':'生成 AI 审核建议','release.approve':'通过发布审核','release.reject':'驳回发布审核','group.save':'维护分组','group.delete':'删除分组','group.grant':'分配分组','group.revoke':'撤销分组','read.grant':'授予读取','read.revoke':'撤销读取',
     'settings.session_hours':'修改会话时长','probe.start':'开始探测','probe.ok':'探测成功',
     'probe.failed':'探测失败','probe.timeout':'探测超时'
   };

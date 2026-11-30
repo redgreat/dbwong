@@ -35,6 +35,10 @@ Admin 在线维护 DBA 账号、业务库连接、读取授权及新会话有效
 
 ## Windows 桌面客户端
 
+在主窗口的「设置 → 客户端设置」中可以选择关闭窗口时隐藏到任务栏托盘，或退出客户端。首次启动默认退出，选择会保存在当前 Windows 用户下。托盘左键恢复主窗口，右键可打开设置或退出。
+
+中文 MSI 安装向导会依次显示软件使用协议、安装目录和安装确认。工作台操作约定涵盖账号授权、SQL 变更、审计与模型服务。安装后可在客户端设置中查看同一份[软件使用协议](desktop/assets/agreement.zh.txt)，源码许可证见 [LICENSE](LICENSE)。
+
 从 [GitHub Releases](https://github.com/redgreat/dbwong/releases) 下载 `client-v*` 发行版中的 `dbwong-client-windows-x64.msi`。需要 Microsoft Edge WebView2 Runtime。安装后从开始菜单进入工作台，使用同一个服务账号登录。客户端在打开时检查更新，也可以从开始菜单手动检查。下载安装前核对 GitHub 发布资产的体积和 SHA-256。服务端镜像使用 `v*` 标签，客户端使用 `client-v*` 标签。
 
 

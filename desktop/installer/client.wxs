@@ -1,19 +1,110 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="dbwong DBA Workbench" Language="1033" Version="$(var.Version)"
+  <Product Id="*" Name="dbwong 数据库工作台" Language="2052" Codepage="936" Version="$(var.Version)"
            Manufacturer="wangcw" UpgradeCode="43907C9F-3034-44A6-A7A3-7D0770357298">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of dbwong is already installed." />
+    <Upgrade Id="43907C9F-3034-44A6-A7A3-7D0770357298">
+      <UpgradeVersion Maximum="$(var.Version)" IncludeMaximum="no" Property="DBWONG_PREVIOUS" MigrateFeatures="yes" />
+      <UpgradeVersion Minimum="$(var.Version)" IncludeMinimum="no" OnlyDetect="yes" Property="DBWONG_NEWER" />
+    </Upgrade>
+    <Condition Message="已安装更新版本的数据库工作台。">Installed OR NOT DBWONG_NEWER</Condition>
+    <InstallExecuteSequence>
+      <RemoveExistingProducts After="InstallInitialize" />
+    </InstallExecuteSequence>
     <MediaTemplate EmbedCab="yes" />
-    <UIRef Id="WixUI_Minimal" />
+    <Icon Id="Database.ico" SourceFile="$(var.AppIcon)" />
+    <Property Id="ARPPRODUCTICON" Value="Database.ico" />
+    <UIRef Id="WixUI_Common" />
+    <Property Id="PRIMARYFOLDER" Value="INSTALLFOLDER" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
     <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
-    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch dbwong DBA Workbench" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="启动数据库工作台" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
     <Property Id="WixShellExecTarget" Value="[#ClientExe]" />
     <CustomAction Id="LaunchWorkbench" BinaryKey="WixCA" DllEntry="WixShellExec"
                   Impersonate="yes" Return="ignore" />
-    <UI>
-      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchWorkbench">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed</Publish>
+    <UI Id="DbwongUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="微软雅黑" Size="9" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="微软雅黑" Size="10" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="微软雅黑" Size="9" Bold="yes" />
+
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <Property Id="WixUI_Mode" Value="InstallDir" />
+      <Property Id="ARPNOMODIFY" Value="1" />
+
+      <DialogRef Id="BrowseDlg" />
+      <DialogRef Id="DiskCostDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <Publish Dialog="BrowseDlg" Control="OK" Event="DoAction" Value="WixUIValidatePath" Order="3">1</Publish>
+      <Publish Dialog="BrowseDlg" Control="OK" Event="SpawnDialog" Value="InvalidDirDlg" Order="4"><![CDATA[NOT WIXUI_DONTVALIDATEPATH AND WIXUI_INSTALLDIR_VALID<>"1"]]></Publish>
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999">1</Publish>
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="LicenseAgreementDlg">NOT Installed</Publish>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg">Installed AND PATCH</Publish>
+
+      <Publish Dialog="LicenseAgreementDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg">1</Publish>
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="DbwongInstallDirDlg">LicenseAccepted = "1"</Publish>
+
+      <Publish Dialog="DbwongInstallDirDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg">1</Publish>
+      <Publish Dialog="DbwongInstallDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
+      <Publish Dialog="DbwongInstallDirDlg" Control="Next" Event="DoAction" Value="WixUIValidatePath" Order="2">NOT WIXUI_DONTVALIDATEPATH</Publish>
+      <Publish Dialog="DbwongInstallDirDlg" Control="Next" Event="SpawnDialog" Value="InvalidDirDlg" Order="3"><![CDATA[NOT WIXUI_DONTVALIDATEPATH AND WIXUI_INSTALLDIR_VALID<>"1"]]></Publish>
+      <Publish Dialog="DbwongInstallDirDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="4">WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID="1"</Publish>
+      <Publish Dialog="DbwongInstallDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
+      <Publish Dialog="DbwongInstallDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2">1</Publish>
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="DbwongInstallDirDlg" Order="1">NOT Installed</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2">Installed AND NOT PATCH</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2">Installed AND PATCH</Publish>
+
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg">1</Publish>
+
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg">1</Publish>
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchWorkbench">
+        WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed
+      </Publish>
+
+      <Dialog Id="DbwongInstallDirDlg" Width="370" Height="270" TrackDiskSpace="yes" Title="!(loc.InstallDirDlg_Title)">
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.InstallDirDlgDescription)" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.InstallDirDlgTitle)" />
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+
+        <Control Id="FolderLabel" Type="Text" X="20" Y="60" Width="290" Height="30" NoPrefix="yes" Text="!(loc.InstallDirDlgFolderLabel)" />
+        <Control Id="Folder" Type="PathEdit" X="20" Y="100" Width="320" Height="18" Property="WIXUI_INSTALLDIR" Indirect="yes" />
+        <Control Id="ChangeFolder" Type="PushButton" X="20" Y="120" Width="56" Height="17" Text="!(loc.InstallDirDlgChange)" />
+          <Control Id="SpaceRequiredLabel" Type="Text" X="20" Y="146" Width="62" Height="13" Text="所需空间：" />
+        <Control Id="SpaceRequiredValue" Type="Text" X="82" Y="146" Width="260" Height="13"
+                 FormatSize="yes" Text="[PrimaryVolumeSpaceRequired] " />
+        <Control Id="SpaceAvailableLabel" Type="Text" X="20" Y="161" Width="62" Height="13" Text="可用空间：" />
+        <Control Id="SpaceAvailableValue" Type="Text" X="82" Y="161" Width="260" Height="13"
+                 FormatSize="yes" Text="[PrimaryVolumeSpaceAvailable] " />
+        <Control Id="SpaceRemainingLabel" Type="Text" X="20" Y="176" Width="75" Height="13" Text="安装后剩余：" />
+        <Control Id="SpaceRemainingValue" Type="Text" X="98" Y="176" Width="242" Height="13"
+                 FormatSize="yes" Text="[PrimaryVolumeSpaceRemaining] " />
+        <Control Id="DiskVolumes" Type="PushButton" X="20" Y="200" Width="90" Height="17" Text="查看各磁盘空间">
+          <Publish Event="SpawnDialog" Value="DiskCostDlg">1</Publish>
+        </Control>
+      </Dialog>
     </UI>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
@@ -21,6 +112,7 @@
             <Component Id="Client" Guid="5ADB7790-920B-4CE2-8A96-29B4A0B0B6B0" Win64="yes">
               <File Id="ClientExe" Source="$(var.ClientExe)" />
               <File Id="WebViewBootstrap" Source="$(var.WebViewBootstrap)" />
+              <File Id="MitLicense" Source="$(var.MitLicense)" Name="LICENSE.txt" />
               <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
               <RegistryValue Root="HKCU" Key="Software\wangcw\dbwong-client" Name="files" Type="integer" Value="1" KeyPath="yes" />
             </Component>
@@ -29,15 +121,15 @@
       <Directory Id="ProgramMenuFolder">
         <Directory Id="AppMenu" Name="dbwong">
           <Component Id="Shortcuts" Guid="948606E8-9A42-476D-A2B6-05A2066DC40F" Win64="yes">
-            <Shortcut Id="WorkbenchShortcut" Name="dbwong DBA Workbench" Target="[INSTALLFOLDER]dbwong-client.exe" WorkingDirectory="INSTALLFOLDER" />
-            <Shortcut Id="UpdaterShortcut" Name="Check dbwong Updates" Target="[INSTALLFOLDER]dbwong-client.exe" Arguments="--update" WorkingDirectory="INSTALLFOLDER" />
+            <Shortcut Id="WorkbenchShortcut" Name="数据库工作台" Target="[INSTALLFOLDER]dbwong-client.exe" WorkingDirectory="INSTALLFOLDER" Icon="Database.ico" />
+            <Shortcut Id="UpdaterShortcut" Name="检查数据库工作台更新" Target="[INSTALLFOLDER]dbwong-client.exe" Arguments="--update" WorkingDirectory="INSTALLFOLDER" Icon="Database.ico" />
             <RemoveFolder Id="RemoveAppMenu" Directory="AppMenu" On="uninstall" />
             <RegistryValue Root="HKCU" Key="Software\wangcw\dbwong-client" Name="installed" Type="integer" Value="1" KeyPath="yes" />
           </Component>
         </Directory>
       </Directory>
     </Directory>
-    <Feature Id="Workbench" Title="dbwong DBA Workbench" Level="1">
+    <Feature Id="Workbench" Title="数据库工作台" Level="1">
       <ComponentRef Id="Client" />
       <ComponentRef Id="Shortcuts" />
     </Feature>

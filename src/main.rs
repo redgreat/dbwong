@@ -747,11 +747,14 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             "/api/scripts",
             get(client::scripts::mine).post(client::scripts::save),
         )
+        .route("/api/scripts/{id}/latest", get(client::scripts::latest))
+        .route("/api/scripts/{id}/revisions", get(client::scripts::revisions))
         .route(
             "/api/scripts/{id}/revisions/{revision}",
             get(client::scripts::read),
         )
         .route("/api/admin/scripts", get(client::scripts::all))
+        .route("/api/admin/scripts/{id}/revisions", get(client::scripts::admin_revisions))
         .route(
             "/api/admin/scripts/{id}/revisions/{revision}",
             get(client::scripts::inspect),

@@ -8,6 +8,8 @@
   import ReleasesPage from './admin/pages/ReleasesPage.svelte';
   import PersonalScripts from './client/PersonalScripts.svelte';
   import PersonalConnections from './client/PersonalConnections.svelte';
+  import ClientSettings from './client/ClientSettings.svelte';
+  import './client/client-shell.css';
   import Workbench from './client/Workbench.svelte';
   import databaseIcon from './shared/database.svg?inline';
   import { api } from './shared/api.js';
@@ -20,7 +22,7 @@
   let ready = $state(false);
   let notices = $state([]);
   let sequence = 0;
-  const personalMenus = {workbench:'我的工作台', connections:'我的连接', scripts:'我的脚本', audit:'审计日志', releases:'发布审核'};
+  const personalMenus = {workbench:'我的工作台', connections:'我的连接', scripts:'我的脚本', audit:'审计日志', releases:'发布审核', settings:'工作台设置'};
   const personalHash = location.hash.slice(1);
   let personalView = $state(Object.hasOwn(personalMenus,personalHash) ? personalHash : 'workbench');
   let modal = $state(null);
@@ -69,6 +71,19 @@
     view = next;
     history.replaceState(null, '', '/admin#' + next);
   }
+  let sidebarOpen = $state(localStorage.getItem('dbwong-client-sidebar') !== 'closed');
+  function toggleSidebar() {
+    sidebarOpen = !sidebarOpen;
+    localStorage.setItem('dbwong-client-sidebar', sidebarOpen ? 'open' : 'closed');
+  }
+  let workbench = $state();
+  function openScript(connection, script) {
+    if (workbench?.openSavedScript(connection,script)) selectPersonal('workbench');
+  }
+  function selectPersonal(key) {
+    personalView = key;
+    history.replaceState(null, '', key === 'workbench' ? '/' : '/#' + key);
+  }
   function syncView() {
     const key = location.hash.slice(1);
     if (admin && Object.hasOwn(menus,key)) view = key;
@@ -107,13 +122,23 @@
   <link rel="icon" type="image/svg+xml" href={databaseIcon}>
 </svelte:head>
 <svelte:window onhashchange={syncView} onclick={() => { profileOpen = false; }} onkeydown={(event) => { if (event.key === 'Escape') profileOpen = false; }} />
-<header>
+<header class:client-toolbar={!!data && !admin}>
   {#if admin && data}
     <button class="icon-button" type="button" aria-label={drawerOpen ? '收起导航' : '展开导航'} aria-expanded={drawerOpen} onclick={toggleDrawer}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
     </button>
   {/if}
   <strong><img class="mark" src={databaseIcon} alt="数据库"></strong>
+  {#if data && !admin}
+    <nav aria-label="工作台导航" class="client-toolbar-nav">
+      {#each Object.entries(personalMenus).filter(([key]) => key !== 'settings') as [key,name]}
+        <button type="button" aria-pressed={personalView === key} onclick={() => selectPersonal(key)}>{name}</button>
+      {/each}
+    </nav>
+    <button class="icon-button" aria-label="工作台设置" aria-pressed={personalView === 'settings'} title="工作台设置" onclick={() => selectPersonal('settings')}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2.2 2.2m9.6 9.6L19 19M5 19l2.2-2.2m9.6-9.6L19 5"/><circle cx="12" cy="12" r="7"/></svg>
+    </button>
+  {/if}
   <button class="icon-button" type="button" aria-label={dark ? '切换浅色主题' : '切换深色主题'} onclick={toggleTheme}>
     <svg viewBox="0 0 24 24" aria-hidden="true">
       {#if dark}<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>
@@ -133,7 +158,7 @@
   {/if}
 </header>
 
-<div class="app-shell" class:admin-page={admin && !!data} class:admin-active={admin && !!data && drawerOpen} class:signin={ready && !data}>
+<div class="app-shell" class:admin-page={admin && !!data} class:admin-active={admin && !!data && drawerOpen} class:client-shell={!!data && !admin} class:workspace-view={!!data && !admin && personalView === 'workbench'} class:signin={ready && !data}>
   {#if admin && data && drawerOpen}
     <aside id="admin-nav"><nav aria-label="后台菜单">
       {#each Object.entries(menus) as [key, name]}
@@ -142,14 +167,7 @@
     </nav></aside>
   {/if}
   <main>
-    <h1>{pageTitle}</h1>
-    {#if data && !admin}
-      <nav class="personal-nav" aria-label="工作台导航">
-        {#each Object.entries(personalMenus) as [key,name]}
-          <button class="secondary" aria-pressed={personalView === key} onclick={() => { personalView = key; history.replaceState(null, '', key === 'workbench' ? '/' : '/#' + key); }}>{name}</button>
-        {/each}
-      </nav>
-    {/if}
+    {#if admin || !data || personalView !== 'workbench'}<h1>{pageTitle}</h1>{/if}
     {#if ready && !data}
       <form id="login" onsubmit={login}>
         <label>账号<input name="name" required autocomplete="username"></label>
@@ -162,16 +180,21 @@
           {#key view}
             <AdminWorkspace {data} {view} {detailId} {open} {refreshPage} {refreshing} {report} {toolRevision} />
           {/key}
-        {:else if personalView === 'connections'}
-          <PersonalConnections connections={data.connections} {refreshPage} {refreshing} />
-        {:else if personalView === 'scripts'}
-          <PersonalScripts {report} />
-        {:else if personalView === 'audit'}
-          <AuditPage {report} />
-        {:else if personalView === 'releases'}
-          <ReleasesPage {report} />
         {:else}
-          <Workbench {data} {refreshPage} {refreshing} {report} />
+          <div class="workspace-host" hidden={personalView !== 'workbench'}>
+            <Workbench bind:this={workbench} {data} {refreshPage} {refreshing} {report} {sidebarOpen} {toggleSidebar} {username} />
+          </div>
+          {#if personalView === 'connections'}
+            <PersonalConnections connections={data.connections} {refreshPage} {refreshing} />
+          {:else if personalView === 'scripts'}
+            <PersonalScripts {report} connections={data.connections} onOpen={openScript} />
+          {:else if personalView === 'audit'}
+            <AuditPage {report} />
+          {:else if personalView === 'releases'}
+            <ReleasesPage {report} />
+          {:else if personalView === 'settings'}
+            <ClientSettings {dark} {toggleTheme} {sidebarOpen} {toggleSidebar} />
+          {/if}
         {/if}
       </div>
     {/if}
@@ -187,7 +210,3 @@
 {:else if modal}
   <AdminDialog {modal} {data} onClose={close} onSaved={saved} {report} onToolChange={() => { toolRevision += 1; }} />
 {/if}
-
-<style>
-  .personal-nav { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
-</style>

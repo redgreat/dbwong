@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>客户端设置</title>
+<style>
+:root{color-scheme:light dark;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+body{margin:0;padding:24px;color:CanvasText;background:Canvas}
+h1{font-size:22px;margin:0 0 16px} h2{font-size:16px;margin:0 0 8px}
+fieldset{display:grid;gap:8px;border:1px solid GrayText;border-radius:10px;padding:14px;margin:0 0 18px}
+legend{padding:0 6px;font-weight:600} label{display:flex;align-items:center;gap:8px}
+article{white-space:pre-wrap;border-top:1px solid GrayText;padding-top:14px}
+#status{margin:0;min-height:1.5em}
+</style>
+<h1>客户端设置</h1>
+<fieldset><legend>关闭主窗口时</legend>
+<label><input type="radio" name="close" value="tray" __TRAY__>隐藏到任务栏托盘</label>
+<label><input type="radio" name="close" value="exit" __EXIT__>退出客户端</label>
+<p id="status" role="status"></p>
+</fieldset>
+<article id="agreement" aria-label="软件使用协议">__AGREEMENT__</article>
+<script>
+document.querySelectorAll('input[name=close]').forEach(option => {
+  option.addEventListener('change', () => window.ipc.postMessage(option.value));
+});
+window.saveStatus = (saved, previous) => {
+  document.querySelector('input[value=' + previous + ']').checked = true;
+  document.getElementById('status').textContent = saved ? '已保存' : '保存失败，请重试';
+};
+</script>
+</html>

@@ -1,5 +1,8 @@
 #![windows_subsystem = "windows"]
 
+mod preferences;
+
+use preferences::{Action, CloseMode};
 use reqwest::Url;
 use semver::Version;
 use serde::Deserialize;
@@ -95,7 +98,7 @@ fn run(smoke: bool) -> Result<(), Failure> {
     if !smoke {
         ensure_runtime()?;
     }
-    let events = EventLoopBuilder::<()>::with_user_event().build();
+    let events = EventLoopBuilder::<Action>::with_user_event().build();
     let proxy = events.create_proxy();
     let window = WindowBuilder::new()
         .with_title("数据库工作台 · dbwong")
@@ -104,35 +107,90 @@ fn run(smoke: bool) -> Result<(), Failure> {
         .build(&events)?;
     let origin = Url::parse(ORIGIN)?.origin();
     let profile = std::env::var_os("LOCALAPPDATA").ok_or("缺少用户应用目录")?;
-    let profile = PathBuf::from(profile)
-        .join("dbwong-client")
-        .join("WebView2");
+    let root = PathBuf::from(profile).join("dbwong-client");
+    let preference_path = root.join("close-mode");
+    let profile = root.join("WebView2");
     let mut context = wry::WebContext::new(Some(profile));
+    let settings_proxy = proxy.clone();
+    let settings_origin = origin.clone();
     let _view = WebViewBuilder::new_with_web_context(&mut context)
         .with_url(if smoke { "about:blank" } else { ORIGIN })
         .with_navigation_handler(move |url| {
             Url::parse(&url).is_ok_and(|url| url.origin() == origin)
         })
+        .with_ipc_handler(move |request| {
+            if request.body() == "open-client-settings"
+                && Url::parse(&request.uri().to_string())
+                    .is_ok_and(|url| url.origin() == settings_origin)
+            {
+                let _ = settings_proxy.send_event(Action::Settings);
+            }
+        })
         .build(&window)?;
+    let _tray = preferences::tray(&window, &events)?;
     if smoke {
+        let _settings = preferences::settings(&events, proxy, CloseMode::Tray, false)?;
         return Ok(());
     }
+    let update_proxy = proxy.clone();
     std::thread::spawn(move || {
         if update(false).is_ok_and(|started| started) {
-            let _ = proxy.send_event(());
+            let _ = update_proxy.send_event(Action::Quit);
         }
     });
-    events.run(move |event, _, flow| {
-        let _keep_alive = (&window, &_view, &context);
+    let mut mode = CloseMode::load(&preference_path);
+    let mut settings: Option<(wry::WebView, tao::window::Window)> = None;
+    events.run(move |event, target, flow| {
+        let _keep_alive = (&_view, &context, &_tray);
         *flow = ControlFlow::Wait;
-        if matches!(
-            event,
+        match event {
+            Event::UserEvent(Action::Restore) => {
+                window.set_visible(true);
+                window.set_minimized(false);
+                window.set_focus();
+            }
+            Event::UserEvent(Action::Settings) => {
+                if let Some((_, panel)) = &settings {
+                    panel.set_focus();
+                } else {
+                    match preferences::settings(target, proxy.clone(), mode, true) {
+                        Ok(panel) => settings = Some(panel),
+                        Err(error) => {
+                            dialog(&format!("无法打开客户端设置：{error}"), 0x10);
+                        }
+                    }
+                }
+            }
+            Event::UserEvent(Action::Save(next)) if settings.is_some() => {
+                let saved = next.save(&preference_path).is_ok();
+                if saved {
+                    mode = next;
+                }
+                if let Some((view, _)) = &settings {
+                    let _ = view
+                        .evaluate_script(&format!("window.saveStatus({saved},'{}')", mode.value()));
+                }
+            }
+            Event::UserEvent(Action::Quit) => *flow = ControlFlow::Exit,
             Event::WindowEvent {
+                window_id,
                 event: WindowEvent::CloseRequested,
                 ..
-            } | Event::UserEvent(())
-        ) {
-            *flow = ControlFlow::Exit;
+            } => {
+                if window_id == window.id() {
+                    if mode == CloseMode::Tray {
+                        window.set_visible(false);
+                    } else {
+                        *flow = ControlFlow::Exit;
+                    }
+                } else if settings
+                    .as_ref()
+                    .is_some_and(|(_, panel)| panel.id() == window_id)
+                {
+                    settings = None;
+                }
+            }
+            _ => {}
         }
     });
 }

@@ -1,0 +1,11 @@
+.client-toolbar { gap:8px; padding-inline:14px; }
+.client-toolbar strong { margin-right:6px; }
+.client-toolbar-nav { display:flex; align-items:center; gap:4px; min-width:0; flex:1; overflow:auto; }
+.client-toolbar-nav button,.client-toolbar .icon-button { border-color:transparent; background:transparent; white-space:nowrap; }
+.client-toolbar-nav button[aria-pressed=true],.client-toolbar .icon-button[aria-pressed=true] { background:var(--soft); border-color:var(--line); }
+.client-shell main { max-width:1440px; }
+.client-shell.workspace-view main { padding:0; max-width:none; }
+.client-shell.workspace-view #content { margin:0; gap:0; }
+.workspace-host { display:flex; flex:1; min-width:0; }
+.client-shell footer { padding:6px 12px; }
+@media(max-width:650px){.client-toolbar{padding-inline:6px;gap:3px}.client-toolbar-nav button{padding-inline:6px}}
