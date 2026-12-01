@@ -9,6 +9,8 @@
   import StructurePreview from './components/StructurePreview.svelte';
   import ResultGrid from './components/ResultGrid.svelte';
   import QueryHistory from './components/QueryHistory.svelte';
+  import ExcelImport from './ExcelImport.svelte';
+  import ExcelExport from './ExcelExport.svelte';
   import './workbench.css';
 
   let { data, refreshPage, refreshing, report, sidebarOpen, toggleSidebar, username } = $props();
@@ -26,6 +28,7 @@
   let cloudTitle = $state('');
   let cloudBusy = $state(false);
   let cloudAsNew = $state(false);
+  let excel = $state(null);
 
   export function openSavedScript(connectionId, script) {
     const connection = data.connections.find(row => row.id === connectionId && row.engine === script.engine);
@@ -106,7 +109,7 @@
     const existing = tabs.find(tab => tab.connection.id === connection.id);
     if (existing && !force) { activeId = existing.id; return; }
     const id = ++nextTab;
-    tabs.push({id, connection, draft, title, cloud, mode:'read', historyOpen:false, transaction:null, result:null, error:'', loading:true, running:false, capabilities:null, object});
+    tabs.push({id, connection, draft, title, cloud, mode:'read', historyOpen:false, transaction:null, result:null, resultSql:null, error:'', loading:true, running:false, capabilities:null, object});
     const tab = tabs[tabs.length - 1];
     activeId = id;
     try { tab.capabilities = await api('/api/connections/capabilities', {connection:connection.id}); }
@@ -169,6 +172,7 @@
     }
     tab.running = true;
     tab.cancelRequested = false;
+    tab.resultSql = script ? null : sql;
     tab.runId = tab.capabilities.cancel && tab.mode === 'read' && !script ? crypto.randomUUID() : null;
     tab.result = null;
     tab.error = '';
@@ -247,6 +251,12 @@
           <button class="secondary" disabled={!active.draft.trim()} onclick={() => startCloudSave(active)}>{active.cloud ? '保存云脚本版本' : '保存云脚本'}</button>
         {/if}
         <button class="secondary" disabled={active.loading || active.object?.loading} onclick={() => open(active.connection,true,active.draft,$state.snapshot(active.object))}>复制 SQL 标签</button>
+        {#if active.capabilities?.excel}
+          <button class="secondary" onclick={() => { excel = {kind:'import'}; }}>导入 Excel</button>
+          <button class="secondary" disabled={!active.object?.object} onclick={() => {
+            excel = {kind:'export', mode:'table', schema:active.object?.schema, table:active.object?.object};
+          }}>导出当前表</button>
+        {/if}
       {/if}
     </div>
     {#if active}
@@ -310,7 +320,8 @@
           {#each active.object.indexes as [name, definition]}<p><strong>{name}</strong> · <code>{definition}</code></p>{/each}
           {#key [active.connection.id,active.object.schema,active.object.object]}
             {#if ['postgres','mysql','mssql'].includes(active.connection.engine)}
-              <TableData connection={active.connection} object={active.object} />
+              <TableData connection={active.connection} object={active.object}
+                onExport={(spec) => { excel = {kind:'export', mode:'table', ...spec}; }} />
             {/if}
             <StructurePreview engine={active.connection.engine} object={active.object}
               onDraft={(sql) => {active.draft=sql;active.editorVersion=(active.editorVersion ?? 0)+1;}} />
@@ -325,7 +336,13 @@
       {/if}
       {#if active.error}<p role="alert">{active.error}</p>{/if}
       <section class="workspace-results" aria-label="查询输出">
-      <div class="workspace-results-heading">查询结果</div>
+      <div class="workspace-results-heading">查询结果
+        {#if active.capabilities?.excel && active.result && !active.result.results && active.result.columns?.length && active.resultSql}
+          <button class="secondary" onclick={() => {
+            excel = {kind:'export', mode:'query', sql:active.resultSql, columns:active.result.columns, types:active.result.types};
+          }}>导出 XLSX</button>
+        {/if}
+      </div>
       {#key active.result}
         {#if active.result?.results}
           {#if active.result.failed_at}<p role="alert">第 {active.result.failed_at} 条语句失败（第 {active.result.failed_line} 行）。{active.result.partial_commit_possible ? 'MySQL DDL 可能已隐式提交，请核查目标库。' : '事务已回滚。'}</p>{/if}
@@ -343,6 +360,16 @@
       <div class="panel-heading"><h2>查询历史</h2><button class="secondary" onclick={() => { active.historyOpen=false; }}>关闭</button></div>
       <QueryHistory connection={active.connection.id} onSelect={openHistory} />
     </section>
+  {/if}
+
+  {#if excel?.kind === 'import' && active}
+    <ExcelImport connection={active.connection} schema={active.object?.schema ?? ''} table={active.object?.object ?? ''}
+      {report} onClose={() => { excel = null; }} />
+  {:else if excel?.kind === 'export' && active}
+    <ExcelExport connection={active.connection} mode={excel.mode} schema={excel.schema ?? ''} table={excel.table ?? ''}
+      columns={excel.columns ?? []} types={excel.types ?? []} sql={excel.sql ?? ''} offset={excel.offset ?? 0}
+      sort={excel.sort ?? null} descending={excel.descending ?? false} filterColumn={excel.filterColumn ?? null}
+      filter={excel.filter ?? ''} {report} onClose={() => { excel = null; }} />
   {/if}
 </div>
 

@@ -83,6 +83,39 @@ pub(crate) async fn run_on(
     Ok((columns, types, rows, truncated, None))
 }
 
+/// 流式读取最多 `cap + 1` 行，用于 Excel 导出。
+pub async fn read(
+    client: &mut Client<Compat<TcpStream>>,
+    sql: &str,
+    parameters: &[Option<String>],
+    cap: usize,
+) -> Result<(Vec<String>, Vec<String>, Vec<Vec<Option<String>>>, bool), DriverError> {
+    let params: Vec<&dyn tiberius::ToSql> = parameters
+        .iter()
+        .map(|value| value as &dyn tiberius::ToSql)
+        .collect();
+    let mut response = client.query(sql, &params).await?;
+    let metadata = response.columns().await?.unwrap_or_default();
+    let columns = metadata
+        .iter()
+        .map(|column| column.name().to_owned())
+        .collect();
+    let types = metadata
+        .iter()
+        .map(|column| format!("{:?}", column.column_type()))
+        .collect();
+    let mut stream = response.into_row_stream();
+    let mut rows = Vec::new();
+    while rows.len() < cap {
+        let Some(row) = stream.try_next().await? else {
+            return Ok((columns, types, rows, false));
+        };
+        rows.push(row.cells().map(|(_, value)| cell(value)).collect());
+    }
+    let truncated = stream.try_next().await?.is_some();
+    Ok((columns, types, rows, truncated))
+}
+
 pub(crate) fn cell(data: &ColumnData<'static>) -> Option<String> {
     let display = |value: &dyn std::fmt::Display| value.to_string();
     match data {

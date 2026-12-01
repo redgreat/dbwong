@@ -1,0 +1,17 @@
+.excel-form{display:grid;gap:12px;align-content:start}
+.excel-form > .excel-grid,.excel-form > .excel-target,.excel-form > .table-scroll,
+.excel-form > .excel-hint,.excel-form > .excel-columns{grid-column:1/-1}
+.excel-grid{display:flex;gap:14px;flex-wrap:wrap;align-items:end}
+.excel-grid label{display:grid;gap:4px;min-width:0}
+.excel-target{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+.excel-target label{display:grid;gap:4px;min-width:0}
+.excel-file{cursor:pointer}
+.excel-file input{width:1px;height:1px;min-height:0;position:absolute;clip-path:inset(50%);padding:0}
+.excel-file:focus-within{outline:2px solid var(--muted);outline-offset:2px}
+.excel-mapping{max-height:280px;overflow:auto}
+.excel-sample{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.excel-unmapped > td:first-child{color:var(--muted)}
+.excel-errors{max-height:180px;overflow:auto}
+.excel-columns{display:grid;gap:8px}
+.excel-columns .table-scroll{max-height:220px}
+.excel-hint{color:var(--muted);font-size:12px;margin:0}

@@ -80,7 +80,7 @@ pub async fn capabilities(
     Ok(Json(json!({
       "engine":engine,"environment":environment,
       "grant":match level { 3=>"ddl",2=>"write",_=>"read" },
-      "query":matches!(engine.as_str(),"postgres"|"mysql"|"mssql"),"metadata":matches!(engine.as_str(),"postgres"|"mysql"|"mssql"),"browser":matches!(engine.as_str(),"mongo"|"redis"),
+      "query":matches!(engine.as_str(),"postgres"|"mysql"|"mssql"),"metadata":matches!(engine.as_str(),"postgres"|"mysql"|"mssql"),"browser":matches!(engine.as_str(),"mongo"|"redis"),"excel":matches!(engine.as_str(),"postgres"|"mysql"|"mssql"),
       "write":matches!(engine.as_str(),"postgres"|"mysql"|"mssql") && environment=="test" && level>=2,"ddl":matches!(engine.as_str(),"postgres"|"mysql"|"mssql") && environment=="test" && level>=3,"transactions":matches!(engine.as_str(),"postgres"|"mysql"|"mssql"),"script":matches!(engine.as_str(),"postgres"|"mysql"|"mssql"),"cancel":matches!(engine.as_str(),"postgres"|"mysql"|"mssql"),"explain":matches!(engine.as_str(),"postgres"|"mysql"|"mssql")
     })))
 }

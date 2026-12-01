@@ -655,7 +655,11 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             tx.batch_execute(include_str!("../migrations/002.sql"))
                 .await?;
         }
-        if schema_version(&*tx).await? != 2 {
+        if schema_version(&*tx).await? == 2 {
+            tx.batch_execute(include_str!("../migrations/003.sql"))
+                .await?;
+        }
+        if schema_version(&*tx).await? != 3 {
             return Err("unsupported dbwong schema version".into());
         }
         if !tx
@@ -677,7 +681,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         tx.commit().await?;
         return Ok(());
     }
-    if schema_version(&**db).await? != 2 {
+    if schema_version(&**db).await? != 3 {
         return Err("apply the current schema with dbwong migrate before starting".into());
     }
     if command.as_deref() == Some("set-admin-password") {
@@ -743,6 +747,18 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .route("/api/connections/metadata", post(client::metadata::browse))
         .route("/api/connections/browse", post(client::nosql::browse))
         .route("/api/connections/table", post(client::table::handle))
+        .route(
+            "/api/connections/excel/preview",
+            post(client::excel::preview),
+        )
+        .route(
+            "/api/connections/excel/import",
+            post(client::excel::import),
+        )
+        .route(
+            "/api/connections/excel/export",
+            post(client::excel::export),
+        )
         .route(
             "/api/scripts",
             get(client::scripts::mine).post(client::scripts::save),

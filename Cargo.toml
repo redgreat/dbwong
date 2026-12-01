@@ -5,7 +5,7 @@ edition = "2024"
 
 [dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-axum = "0.8"
+axum = { version = "0.8", features = ["multipart"] }
 tokio = { version = "1", features = ["macros","rt-multi-thread","net"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -23,3 +23,5 @@ percent-encoding = "2"
 sqlparser = "0.55"
 futures-util = "0.3"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
+calamine = { version = "0.39.0", features = ["dates"] }
+rust_xlsxwriter = "0.105.0"

@@ -713,3 +713,219 @@ if mongo_dsn := os.environ.get("DBW_TEST_MONGO_DSN"):
     assert len(call(dba,browse,{**predicate,"offset":50})["data"]["items"])==4
     call(dba,browse,{**predicate,"filter":{"$or":[{"$where":"false"}]}},400)
     print("PASS M2: live MongoDB collections, indexes, projection, BSON precision, paging and authorization")
+
+
+if probe_dsn:
+    import io
+    import zipfile
+    from xml.etree import ElementTree
+    from xml.sax.saxutils import escape
+
+    def make_xlsx(sheet_name, rows):
+        def column(index):
+            text = ""
+            index += 1
+            while index:
+                index, remainder = divmod(index - 1, 26)
+                text = chr(65 + remainder) + text
+            return text
+
+        body = []
+        for number, row in enumerate(rows, 1):
+            cells = []
+            for index, value in enumerate(row):
+                reference = f"{column(index)}{number}"
+                if value is None:
+                    cells.append(f'<c r="{reference}"/>')
+                elif isinstance(value, (int, float)):
+                    cells.append(f'<c r="{reference}"><v>{value}</v></c>')
+                else:
+                    cells.append(f'<c r="{reference}" t="inlineStr"><is><t>{escape(str(value))}</t></is></c>')
+            body.append(f'<row r="{number}">{"".join(cells)}</row>')
+        worksheet = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                     f'<sheetData>{"".join(body)}</sheetData></worksheet>')
+        workbook = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                    '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                    f'<sheets><sheet name="{escape(sheet_name)}" sheetId="1" r:id="rId1"/></sheets></workbook>')
+        content_types = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+            '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+            '</Types>')
+        root_rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+            '</Relationships>')
+        workbook_rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+            '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+            '</Relationships>')
+        styles = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>'
+            '<fills count="1"><fill><patternFill patternType="none"/></fill></fills>'
+            '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+            '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+            '<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>'
+            '</styleSheet>')
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("[Content_Types].xml", content_types)
+            archive.writestr("_rels/.rels", root_rels)
+            archive.writestr("xl/workbook.xml", workbook)
+            archive.writestr("xl/_rels/workbook.xml.rels", workbook_rels)
+            archive.writestr("xl/styles.xml", styles)
+            archive.writestr("xl/worksheets/sheet1.xml", worksheet)
+        return buffer.getvalue()
+
+    def read_xlsx(content):
+        namespace = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            workbook = ElementTree.fromstring(archive.read("xl/workbook.xml"))
+            name = workbook.find("m:sheets/m:sheet", namespace).get("name")
+            shared = []
+            if "xl/sharedStrings.xml" in archive.namelist():
+                table = ElementTree.fromstring(archive.read("xl/sharedStrings.xml"))
+                for item in table.findall("m:si", namespace):
+                    shared.append("".join(node.text or "" for node in item.iter(
+                        "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}t")))
+            root = ElementTree.fromstring(archive.read("xl/worksheets/sheet1.xml"))
+            rows = []
+            for row in root.findall("m:sheetData/m:row", namespace):
+                values = []
+                for cell in row.findall("m:c", namespace):
+                    kind = cell.get("t")
+                    node = cell.find("m:v", namespace)
+                    if kind == "inlineStr":
+                        text = cell.find("m:is/m:t", namespace)
+                        values.append(("text", text.text if text is not None and text.text is not None else None))
+                    elif kind == "s":
+                        values.append(("text", shared[int(node.text)] if node is not None and node.text else None))
+                    else:
+                        values.append(("number" if kind is None else kind, node.text if node is not None else None))
+                rows.append(values)
+        return name, rows
+
+    def upload(path, fields, content):
+        boundary = "dbwong" + secrets.token_hex(12)
+        parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
+                 for name, value in fields.items()]
+        parts.append((f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="import.xlsx"\r\n'
+                      'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n').encode())
+        parts.append(content)
+        parts.append(f"\r\n--{boundary}--\r\n".encode())
+        request = urllib.request.Request(origin + path, b"".join(parts), {
+            "Content-Type": f"multipart/form-data; boundary={boundary}", "Origin": origin})
+        try:
+            response = dba.open(request, timeout=30)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            body = json.load(response) if response.headers.get_content_type() == "application/json" else None
+            return response.status, body
+
+    def download(path, body, expected=200):
+        request = urllib.request.Request(origin + path, json.dumps(body).encode(),
+                                         {"Content-Type": "application/json", "Origin": origin})
+        try:
+            response = dba.open(request, timeout=60)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            assert response.status == expected, (path, response.status, expected)
+            headers = {key.lower(): value for key, value in response.headers.items()}
+            return response.read(), headers
+
+    call(admin, "/api/admin", {**query_grant, "allow": True, "level": "ddl"}, 204)
+    excel_table = "m3_excel_" + suffix
+    workbench(f"CREATE TABLE {excel_table} (id int PRIMARY KEY, code text, "
+              "amount numeric(10,2), exact numeric, note text)", "ddl")
+    header = ["编号", "名称", "金额", "精确值", "备注"]
+    good = [header,
+            [1, "00123", 12.30, "12345678901234567890.123456789", "第一行"],
+            [2, "000", 0.05, "0.1", "末行"],
+            [3, "中文长编号", 12345678.90, "-0.000000000000000001", None]]
+    good += [[100 + index, f"批量{index}", 1.50, "3.25", "跨页"] for index in range(60)]
+    workbook_bytes = make_xlsx("数据", good)
+    fields = {"connection": query_id, "sheet": "数据", "header_row": "1", "limit": "20"}
+    status, preview = upload("/api/connections/excel/preview", fields, workbook_bytes)
+    assert status == 200 and preview["columns"] == header, preview
+    assert preview["total_rows"] == 63 and preview["truncated"], preview
+    assert preview["sample_rows"][0][1] == "00123", preview
+
+    base_fields = {"connection": query_id, "schema": "public", "table": excel_table,
+                   "sheet": "数据", "header_row": "1", "empty_as_null": "1"}
+    mapping = json.dumps([{"column": 0, "target": "id"}, {"column": 1, "target": "code"},
+                          {"column": 2, "target": "amount"}, {"column": 3, "target": "exact"},
+                          {"column": 4, "target": "note"}])
+    status, dry = upload("/api/connections/excel/import",
+                         {**base_fields, "apply": "0", "mapping": mapping}, workbook_bytes)
+    assert status == 200 and dry["ok"] and dry["inserted"] == 0 and not dry["errors"], dry
+    status, imported = upload("/api/connections/excel/import",
+                              {**base_fields, "apply": "1", "mapping": mapping}, workbook_bytes)
+    assert status == 200 and imported["ok"] and imported["inserted"] == 63, imported
+    stored = workbench(f"SELECT id, code, amount, exact, note FROM {excel_table} ORDER BY id")
+    assert stored["rows"][0] == ["1", "00123", "12.30", "12345678901234567890.123456789", "第一行"], stored
+    assert stored["rows"][2][1] == "中文长编号" and stored["rows"][62][0] == "159", stored
+
+    precision = [header, [1, "00123", 1234567890.12, "1", "超精度"]]
+    status, rejected = upload("/api/connections/excel/import",
+                              {**base_fields, "apply": "1", "mapping": mapping},
+                              make_xlsx("数据", precision))
+    assert status == 200 and not rejected["ok"], rejected
+    assert rejected["errors"][0]["row"] == 2 and "整数位数" in rejected["errors"][0]["message"], rejected
+    duplicate = [header, [200, "重复", 1.00, "1", "第一行"], [200, "重复", 2.00, "2", "重复主键"]]
+    status, rolled = upload("/api/connections/excel/import",
+                            {**base_fields, "apply": "1", "mapping": mapping},
+                            make_xlsx("数据", duplicate))
+    assert status == 200 and not rolled["ok"], rolled
+    assert rolled["errors"][0]["row"] == 3, rolled
+    assert workbench(f"SELECT count(*) FROM {excel_table}")["rows"] == [["63"]]
+
+    export_fields = {"mode": "table", "connection": query_id, "schema": "public", "table": excel_table,
+                     "header": True, "scope": "page", "offset": 0, "sort": "id"}
+    content, headers = download("/api/connections/excel/export", export_fields)
+    name, rows = read_xlsx(content)
+    assert name == excel_table and headers["x-dbwong-rows"] == "50" and headers["x-dbwong-truncated"] == "0"
+    assert [value for _, value in rows[0]] == ["id", "code", "amount", "exact", "note"], rows[0]
+    assert rows[1][0][0] == "number" and rows[1][1] == ("text", "00123"), rows[1]
+    assert rows[1][3] == ("text", "12345678901234567890.123456789"), rows[1]
+    export_fields["scope"] = "all"
+    content, headers = download("/api/connections/excel/export", export_fields)
+    _, rows = read_xlsx(content)
+    assert headers["x-dbwong-rows"] == "63" and len(rows) == 64, headers
+    query_export = {"mode": "query", "connection": query_id, "sql": f"SELECT id, code FROM {excel_table} WHERE id < 5 ORDER BY id",
+                    "header": True, "scope": "page", "sheet": "小结果"}
+    content, headers = download("/api/connections/excel/export", query_export)
+    name, rows = read_xlsx(content)
+    assert name == "小结果" and len(rows) == 4 and rows[1][1] == ("text", "00123"), rows
+    download("/api/connections/excel/export",
+             {"mode": "query", "connection": query_id, "sql": f"DELETE FROM {excel_table}", "scope": "page"}, 403)
+
+    call(admin, "/api/admin", {**query_grant, "allow": False}, 204)
+    download("/api/connections/excel/export", export_fields, 403)
+    status, _ = upload("/api/connections/excel/import",
+                       {**base_fields, "apply": "1", "mapping": mapping}, workbook_bytes)
+    assert status == 403, status
+    call(admin, "/api/admin", {**creation, "name": suffix + "-m3-prod", "environment": "production"}, 204)
+    prod_excel = next(item["id"] for item in call(admin, "/api/admin")["connections"]
+                     if item["name"] == suffix + "-m3-prod")
+    call(admin, "/api/admin", {"action": "grant", "account": grant["account"],
+                               "connection": prod_excel, "allow": True, "level": "ddl"}, 204)
+    status, _ = upload("/api/connections/excel/import",
+                       {**base_fields, "connection": prod_excel, "apply": "1", "mapping": mapping},
+                       workbook_bytes)
+    assert status == 403, status
+    call(admin, "/api/admin", {**query_grant, "allow": True, "level": "ddl"}, 204)
+    workbench(f"DROP TABLE {excel_table}", "ddl")
+    audit = call(admin, "/api/admin/audit")["events"]
+    assert any(event["action"] == "excel.import.ok" for event in audit), audit
+    assert any(event["action"] == "excel.import.failed" for event in audit), audit
+    assert any(event["action"] == "excel.export.ok" and event["summary"] for event in audit), audit
+    print("PASS M3: PostgreSQL XLSX preview, transactional import, precision and rollback, page/all export and audit")

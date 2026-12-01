@@ -158,6 +158,38 @@ pub async fn in_transaction(
     Ok((columns, types, rows, truncated, None))
 }
 
+/// 流式读取最多 `cap + 1` 行，用于 Excel 导出。返回列名、类型名、行和是否截断。
+pub async fn read(
+    client: &Client,
+    sql: &str,
+    params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+    cap: usize,
+) -> Result<(Vec<String>, Vec<String>, Vec<Vec<Option<String>>>, bool), Error> {
+    use futures_util::TryStreamExt;
+    let statement = client.prepare(sql).await?;
+    let columns = statement
+        .columns()
+        .iter()
+        .map(|column| column.name().to_owned())
+        .collect();
+    let types = statement
+        .columns()
+        .iter()
+        .map(|column| column.type_().name().to_owned())
+        .collect();
+    let stream = client.query_raw(&statement, params.iter().copied()).await?;
+    tokio::pin!(stream);
+    let mut rows = Vec::new();
+    while rows.len() < cap {
+        let Some(row) = stream.try_next().await? else {
+            return Ok((columns, types, rows, false));
+        };
+        rows.push(render_row(&row));
+    }
+    let truncated = stream.try_next().await?.is_some();
+    Ok((columns, types, rows, truncated))
+}
+
 fn render_row(row: &tokio_postgres::Row) -> Vec<Option<String>> {
     use tokio_postgres::types::Type;
     row.columns()

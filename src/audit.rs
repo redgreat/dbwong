@@ -9,6 +9,13 @@ use serde::{Deserialize, Serialize};
 
 const PAGE_SIZE: usize = 25;
 
+const START_ACTIONS: &str =
+    "'probe.start','query.start','tool.start','excel.import.start','excel.export.start'";
+const RESULT_ACTIONS: &str = "'probe.ok','probe.failed','probe.timeout',\
+     'query.ok','query.failed','query.timeout','query.cancelled','query.cancel_unconfirmed',\
+     'tool.ok','tool.failed','tool.timeout',\
+     'excel.import.ok','excel.import.failed','excel.export.ok','excel.export.failed'";
+
 #[derive(Deserialize)]
 pub struct Filter {
     before: Option<String>,
@@ -32,6 +39,7 @@ struct Event {
     request: Option<String>,
     status: Option<String>,
     sql: Option<String>,
+    summary: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -73,46 +81,42 @@ pub async fn list(
     let limit = (PAGE_SIZE + 1) as i64;
     let rows = db
         .query(
-            "SELECT id, occurred_at, actor, action, subject, connection, request, status, sql
-             FROM (
-               SELECT e.id, trim(both chr(34) from to_json(e.createdat)::text) AS occurred_at,
-                      a.name AS actor, e.action, e.subject, c.name AS connection,
-                      CASE WHEN e.action IN ('probe.start','query.start','tool.start') THEN e.id::text
-                           WHEN e.action IN ('probe.ok','probe.failed','probe.timeout',
-                                             'query.ok','query.failed','query.timeout','query.cancelled','query.cancel_unconfirmed',
-                                             'tool.ok','tool.failed','tool.timeout') THEN e.subject END AS request,
-                      CASE
-                        WHEN result.action IS NOT NULL THEN split_part(result.action,'.',2)
-                        WHEN e.action IN ('probe.start','query.start','tool.start') THEN
-                          CASE WHEN e.createdat <= now() - interval '30 seconds'
-                               THEN 'needs_review' ELSE 'pending' END
-                        WHEN e.action IN ('probe.ok','probe.failed','probe.timeout',
-                                          'query.ok','query.failed','query.timeout','query.cancelled','query.cancel_unconfirmed',
-                                          'tool.ok','tool.failed','tool.timeout')
-                          THEN split_part(e.action,'.',2)
-                      END AS status,
-                      (SELECT pgp_sym_decrypt(h.encrypted_statement,$5) FROM query_histories h
-                        WHERE NOT h.deleted AND h.account_id=e.actor_id AND h.request_id=e.id
-                        ORDER BY h.id DESC LIMIT 1) AS sql
-               FROM admin_events e
-               JOIN accounts a ON a.id=e.actor_id
-               LEFT JOIN connections c ON c.id=e.connection_id
-               LEFT JOIN LATERAL (
-                 SELECT r.action FROM admin_events r
-                 WHERE e.action IN ('probe.start','query.start','tool.start')
-                   AND r.subject=e.id::text AND r.actor_id=e.actor_id AND r.connection_id=e.connection_id
-                   AND r.action IN ('probe.ok','probe.failed','probe.timeout',
-                                    'query.ok','query.failed','query.timeout','query.cancelled','query.cancel_unconfirmed',
-                                    'tool.ok','tool.failed','tool.timeout')
-                   AND split_part(r.action,'.',1)=split_part(e.action,'.',1)
-                 ORDER BY r.id DESC LIMIT 1
-               ) result ON true
-               WHERE ($4::char(12) IS NULL OR e.actor_id=$4) AND ($1::char(12) IS NULL OR e.id < $1) AND (NOT $3 OR (
-                 e.action IN ('probe.start','query.start','tool.start')
-                 AND e.createdat <= now() - interval '30 seconds'))
-             ) AS events
-             WHERE (NOT $3 OR status='needs_review')
-             ORDER BY id DESC LIMIT $2",
+            &format!(
+                "SELECT id, occurred_at, actor, action, subject, connection, request, status, sql, summary
+                 FROM (
+                   SELECT e.id, trim(both chr(34) from to_json(e.createdat)::text) AS occurred_at,
+                          a.name AS actor, e.action, e.subject, c.name AS connection,
+                          CASE WHEN e.action IN ({START_ACTIONS}) THEN e.id::text
+                               WHEN e.action IN ({RESULT_ACTIONS}) THEN e.subject END AS request,
+                          CASE
+                            WHEN result.action IS NOT NULL THEN split_part(result.action,'.',2)
+                            WHEN e.action IN ({START_ACTIONS}) THEN
+                              CASE WHEN e.createdat <= now() - interval '30 seconds'
+                                   THEN 'needs_review' ELSE 'pending' END
+                            WHEN e.action IN ({RESULT_ACTIONS}) THEN split_part(e.action,'.',2)
+                          END AS status,
+                          (SELECT pgp_sym_decrypt(h.encrypted_statement,$5) FROM query_histories h
+                            WHERE NOT h.deleted AND h.account_id=e.actor_id AND h.request_id=e.id
+                            ORDER BY h.id DESC LIMIT 1) AS sql,
+                          e.summary
+                   FROM admin_events e
+                   JOIN accounts a ON a.id=e.actor_id
+                   LEFT JOIN connections c ON c.id=e.connection_id
+                   LEFT JOIN LATERAL (
+                     SELECT r.action FROM admin_events r
+                     WHERE e.action IN ({START_ACTIONS})
+                       AND r.subject=e.id::text AND r.actor_id=e.actor_id AND r.connection_id=e.connection_id
+                       AND r.action IN ({RESULT_ACTIONS})
+                       AND split_part(r.action,'.',1)=split_part(e.action,'.',1)
+                     ORDER BY r.id DESC LIMIT 1
+                   ) result ON true
+                   WHERE ($4::char(12) IS NULL OR e.actor_id=$4) AND ($1::char(12) IS NULL OR e.id < $1) AND (NOT $3 OR (
+                     e.action IN ({START_ACTIONS})
+                     AND e.createdat <= now() - interval '30 seconds'))
+                 ) AS events
+                 WHERE (NOT $3 OR status='needs_review')
+                 ORDER BY id DESC LIMIT $2"
+            ),
             &[&filter.before, &limit, &filter.status.is_some(), &owner, app.key.as_ref()],
         )
         .await?;
@@ -130,6 +134,7 @@ pub async fn list(
             request: row.get(6),
             status: row.get(7),
             sql: row.get(8),
+            summary: row.get(9),
         })
         .collect();
     let next_before = has_more.then(|| events[PAGE_SIZE - 1].id.clone());

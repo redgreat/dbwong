@@ -1,4 +1,4 @@
-use mysql_async::{Conn, Opts, OptsBuilder, Value, prelude::Queryable};
+use mysql_async::{Conn, Opts, OptsBuilder, Params, Value, prelude::Queryable};
 
 use super::SqlResult;
 
@@ -95,6 +95,41 @@ pub(crate) async fn run_on(
     }
     let truncated = result.next().await?.is_some();
     Ok((columns, types, rows, truncated, None))
+}
+
+/// 流式读取最多 `cap + 1` 行，用于 Excel 导出。
+pub async fn read(
+    connection: &mut Conn,
+    sql: &str,
+    parameters: Vec<Option<String>>,
+    cap: usize,
+) -> Result<(Vec<String>, Vec<String>, Vec<Vec<Option<String>>>, bool), mysql_async::Error> {
+    let params = Params::Positional(
+        parameters
+            .iter()
+            .map(|value| value.as_deref().into())
+            .collect(),
+    );
+    let mut result = connection.exec_iter(sql, params).await?;
+    let columns = result
+        .columns_ref()
+        .iter()
+        .map(|column| column.name_str().into_owned())
+        .collect();
+    let types = result
+        .columns_ref()
+        .iter()
+        .map(|column| format!("{:?}", column.column_type()))
+        .collect();
+    let mut rows = Vec::new();
+    while rows.len() < cap {
+        let Some(row) = result.next().await? else {
+            return Ok((columns, types, rows, false));
+        };
+        rows.push(row.unwrap().into_iter().map(cell).collect());
+    }
+    let truncated = result.next().await?.is_some();
+    Ok((columns, types, rows, truncated))
 }
 
 pub(crate) fn cell(value: Value) -> Option<String> {

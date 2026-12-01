@@ -2,7 +2,7 @@
   import { api } from '../../shared/api.js';
   import Modal from '../../shared/components/Modal.svelte';
 
-  let { connection, object } = $props();
+  let { connection, object, onExport } = $props();
   let page = $state(null);
   let offset = $state(0);
   let sort = $state('');
@@ -75,6 +75,9 @@
     <h2>表数据</h2>
     <div class="row-actions">
       <button class="secondary" disabled={busy} onclick={() => load()}>{page ? '重新查询' : '浏览表数据'}</button>
+      {#if page}<button class="secondary" disabled={busy} onclick={() => onExport?.({
+        schema:object.schema, table:object.object, offset, sort, descending, filterColumn, filter
+      })}>导出 XLSX</button>{/if}
       {#if page?.editable}<button type="button" onclick={() => edit('insert')}>新增行</button>{/if}
     </div>
   </div>

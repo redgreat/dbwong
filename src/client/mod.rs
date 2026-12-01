@@ -1,5 +1,6 @@
 pub mod access;
 pub mod cancel;
+pub mod excel;
 pub mod history;
 pub mod metadata;
 pub mod nosql;

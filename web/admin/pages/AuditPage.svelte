@@ -11,7 +11,9 @@
     'account.reset_password':'重置密码','connection.create':'登记连接','connection.edit':'修改连接',
     'query.denied':'拒绝查询','tool.denied':'拒绝工具调用','tool.grant':'分配工具','tool.revoke':'撤销工具','tool.start':'开始工具调用','tool.ok':'工具调用成功','tool.failed':'工具调用失败','tool.timeout':'工具调用超时','query.start':'开始查询','query.ok':'查询成功','query.cancelled':'查询已取消','query.failed':'查询失败','query.timeout':'查询超时','script.catalog':'查看脚本版本目录','script.inspect':'查看脚本版本','connection.delete':'删除连接','connection.sources':'修改连接来源规则','account.sources':'修改账号白名单','release.submit':'提交发布审核','release.ai_review':'生成 AI 审核建议','release.approve':'通过发布审核','release.reject':'驳回发布审核','group.save':'维护分组','group.delete':'删除分组','group.grant':'分配分组','group.revoke':'撤销分组','read.grant':'授予读取','read.revoke':'撤销读取',
     'settings.session_hours':'修改会话时长','probe.start':'开始探测','probe.ok':'探测成功',
-    'probe.failed':'探测失败','probe.timeout':'探测超时'
+    'probe.failed':'探测失败','probe.timeout':'探测超时',
+    'excel.denied':'拒绝 Excel 操作','excel.import.start':'开始导入 Excel','excel.import.ok':'导入 Excel 成功','excel.import.failed':'导入 Excel 失败',
+    'excel.export.start':'开始导出 Excel','excel.export.ok':'导出 Excel 成功','excel.export.failed':'导出 Excel 失败'
   };
   const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle:'medium', timeStyle:'medium' });
   let events = $state([]);
@@ -45,8 +47,8 @@
    </section>
  {:else}
  <ResourceList refresh={() => loadAudit()} refreshing={auditLoading} title="审计日志" bind:query
-  rows={rows(events.map(event => ({...event,cells:[dateFormat.format(new Date(event.occurred_at)), event.actor, labels[event.action] ?? event.action, event.subject, event.connection ?? '—', event.request ?? '—', auditStatuses[event.status] ?? '—']})), query)}
-  columns={['时间','操作人','操作','对象编号','连接','请求编号','状态']} toolbar={auditNotice} actions={actions} more={auditControls} empty={auditLoading ? '正在加载…' : '暂无匹配记录'} />
+  rows={rows(events.map(event => ({...event,cells:[dateFormat.format(new Date(event.occurred_at)), event.actor, labels[event.action] ?? event.action, event.subject, event.connection ?? '—', event.request ?? '—', auditStatuses[event.status] ?? '—', event.summary ?? '—']})), query)}
+  columns={['时间','操作人','操作','对象编号','连接','请求编号','状态','摘要']} toolbar={auditNotice} actions={actions} more={auditControls} empty={auditLoading ? '正在加载…' : '暂无匹配记录'} />
 
 {/if}
 {#snippet actions(row)}{#if row.sql}<button class="secondary" onclick={() => { selected = row; }}>查看 SQL</button>{/if}{/snippet}
