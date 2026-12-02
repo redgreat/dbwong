@@ -198,3 +198,5 @@ GitHub Release v0.1.9 触发 Actions 构建 GHCR 镜像 `ghcr.io/redgreat/dbwong
 再接入 dbx 的连接列表排序：收藏优先（默认）、名称升序、名称降序、按引擎；名称比较使用数字感知的区域排序（`Intl.Collator`），按账号持久化在浏览器本地。
 
 继续接入 dbx 的对象搜索：`/api/connections/metadata` 新增 `search` kind，三种关系库按对象名模糊匹配（PostgreSQL `ILIKE`、MySQL `LIKE`、SQL Server `sys.objects`），最多 200 条并做参数与长度校验。对象树改为跨命名空间搜索，输入即搜、结果列出 `schema.object` 与对象类型，回车或点击直接打开结构预览；原“仅筛选已展开对象”的本地过滤由全局搜索取代。
+
+再接入 dbx 的对象树键盘导航：焦点在对象树内时 ↑/↓ 在可见的命名空间与对象行间移动，→ 展开命名空间，← 收起命名空间或回到父命名空间，回车/空格激活当前行。

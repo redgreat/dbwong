@@ -24,6 +24,44 @@
   const shown = $derived(visible ? names.filter((name) => visible.has(name)) : names);
   const summary = $derived(visible ? `${visible.size}/${names.length}` : '');
 
+  // 展平当前可见行，供键盘上下移动与左右展开/收起使用。
+  const rows = $derived.by(() => {
+    const list = [];
+    for (const schema of shown) {
+      list.push({key: `schema:${schema}`, schema});
+      const entry = expanded[':' + schema];
+      if (!entry) continue;
+      for (const [, objects] of groups(entry.objects)) {
+        for (const [object] of objects) list.push({key: `object:${schema}.${object}`, schema, object});
+      }
+    }
+    return list;
+  });
+
+  function focusRow(index) {
+    const key = rows[index]?.key;
+    if (!key) return;
+    tree?.querySelector(`[data-row-key="${CSS.escape(key)}"]`)?.focus();
+  }
+
+  function onTreeKey(event) {
+    if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Enter', ' '].includes(event.key)) return;
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || !target.dataset.rowKey) return;
+    const index = rows.findIndex((row) => row.key === target.dataset.rowKey);
+    if (index < 0) return;
+    event.preventDefault();
+    const row = rows[index];
+    if (event.key === 'ArrowDown') focusRow(Math.min(index + 1, rows.length - 1));
+    else if (event.key === 'ArrowUp') focusRow(Math.max(index - 1, 0));
+    else if (event.key === 'ArrowRight' && !row.object) {
+      if (!expanded[':' + row.schema]) void expand(row.schema);
+    } else if (event.key === 'ArrowLeft') {
+      if (row.object) focusRow(rows.findIndex((item) => item.key === `schema:${row.schema}`));
+      else if (expanded[':' + row.schema]) toggle(row.schema);
+    } else if (event.key === 'Enter' || event.key === ' ') target.click();
+  }
+
   function groups(objects) {
     const found = new Map();
     for (const [name, type] of objects) {
@@ -171,7 +209,7 @@
 </script>
 
 {#if canBrowse}
-  <div class="object-tree" bind:this={tree}>
+  <div class="object-tree" bind:this={tree} onkeydown={onTreeKey}>
     <div class="object-tools">
       <button class="secondary" disabled={loading} onclick={load}>{schemas ? '刷新对象' : '展开对象'}</button>
       {#if activeObject}<button class="secondary" disabled={loading || expanded[':' + activeObject.schema]?.loading} onclick={locate}>定位当前对象</button>{/if}
@@ -216,7 +254,7 @@
     {#if visible && !shown.length}<p>当前筛选未显示任何命名空间。</p>{/if}
     {#each shown as schema (schema)}
       <div>
-        <button class="secondary" aria-expanded={!!expanded[':' + schema]} onclick={() => toggle(schema)}>{schema}</button>
+        <button class="secondary" data-row-key={'schema:' + schema} aria-expanded={!!expanded[':' + schema]} onclick={() => toggle(schema)}>{schema}</button>
         {#if expanded[':' + schema]}
           <div class="tree-children">
             {#if expanded[':' + schema].loading}<p>加载中…</p>
@@ -226,7 +264,7 @@
               <small class="object-kind">{group} · {objects.length}</small>
               {#each objects as [object, kind] (object)}
                 <div class="object-row">
-                  <button class="secondary" title={kind}
+                  <button class="secondary" data-row-key={'object:' + schema + '.' + object} title={kind}
                     aria-pressed={activeObject?.schema === schema && activeObject?.object === object}
                     onclick={() => { objectMenu = null; onObject(schema, object); }}>{object}</button>
                   <button class="secondary" aria-label={'操作 ' + object}
