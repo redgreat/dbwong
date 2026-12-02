@@ -4,7 +4,7 @@
   import Modal from '../shared/components/Modal.svelte';
   import { quickOpenOpen } from './quickOpen.js';
 
-  let { connections = [], activeConnectionId = '', onOpenConnection, onOpenObject, onOpenScript } = $props();
+  let { connections = [], activeConnectionId = '', onOpenConnection, onOpenObject, onOpenScript, onAction } = $props();
   let term = $state('');
   let connectionRows = $state([]);
   let objectRows = $state([]);
@@ -20,12 +20,25 @@
     return () => clearTimeout(timer);
   });
 
+  const GLOBAL_ACTIONS = [
+    { key: 'action:new-query', label: '新建 SQL 标签', kind: 'actions' },
+    { key: 'action:close-all', label: '关闭所有标签', kind: 'actions' },
+  ];
+
   const groups = $derived([
     { key: 'connections', label: '连接', rows: connectionRows },
     { key: 'objects', label: '对象', rows: objectRows },
     { key: 'scripts', label: '脚本', rows: scriptRows },
+    {
+      key: 'actions',
+      label: '动作',
+      rows: GLOBAL_ACTIONS.filter(
+        (row) => !term.trim() || row.label.toLowerCase().includes(term.trim().toLowerCase()),
+      ),
+    },
   ]);
   const flat = $derived(groups.flatMap((group) => group.rows));
+
   const empty = $derived(!loading && term.trim() && !flat.length);
 
   function close() {
@@ -77,7 +90,11 @@
   }
 
   async function activate(row) {
-    if (row.kind === 'connections') {
+    if (row.kind === 'actions') {
+      close();
+      reset();
+      onAction?.(row.key);
+    } else if (row.kind === 'connections') {
       close();
       reset();
       onOpenConnection?.(row);
@@ -118,6 +135,7 @@
   }
 
   function rowLabel(row, group) {
+    if (group === 'actions') return { title: row.label, detail: '动作' };
     if (group === 'connections') return { title: row.name, detail: `${row.engine} · ${row.environment}` };
     if (group === 'objects') return { title: `${row.schema}.${row.object}`, detail: row.type };
     return { title: row.title, detail: row.engine };

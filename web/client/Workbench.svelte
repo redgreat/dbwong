@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { environment } from '../shared/display.js';
+  import { environment, environmentTone } from '../shared/display.js';
   import { api } from '../shared/api.js';
   import { clientSurface } from './clientBus.js';
   import { CONNECTION_SORTS, loadConnectionSort, saveConnectionSort, sortConnections } from './connectionSort.js';
@@ -90,6 +90,10 @@
     open(connection);
     const tab = tabs.find(item => item.id === activeId);
     if (tab) void inspect(tab, schema, object);
+  }
+
+  export function closeAllTabs() {
+    closeAllTabsInternal();
   }
 
   function startCloudSave(tab) {
@@ -305,7 +309,7 @@
     }
     closeTabMenu();
   }
-  function closeAllTabs() {
+  function closeAllTabsInternal() {
     for (const tab of [...tabs]) if (!tab.pinned) close(tab.id);
     closeTabMenu();
   }
@@ -391,7 +395,7 @@
     {#each connections as connection (connection.id)}
       <div class="connection-node">
         <button class="secondary connection-item" aria-pressed={active?.connection.id === connection.id} onclick={() => open(connection)}>
-          <span>{connection.name}</span><small>{connection.engine} · {environment(connection.environment)}</small>
+          <span>{connection.name}</span><small>{connection.engine} · <span class="env-badge env-{environmentTone(connection.environment)}">{environment(connection.environment)}</span></small>
         </button>
         <button class="secondary favorite" aria-pressed={favorites.includes(connection.id)}
           aria-label={(favorites.includes(connection.id) ? '取消收藏 ' : '收藏 ') + connection.name}
@@ -437,7 +441,7 @@
             ondragover={(event) => dragOver(event, tab)}
             ondrop={(event) => dropTab(event, tab)}
             ondragend={dragEnd}>
-            <button class="secondary" aria-pressed={tab.id === activeId} onclick={() => {activeId=tab.id}}> {tab.title || tab.connection.name} · {environment(tab.connection.environment)} · {tab.id}</button>
+            <button class="secondary" aria-pressed={tab.id === activeId} onclick={() => {activeId=tab.id}}> {tab.title || tab.connection.name}{tab.draft.trim() ? ' ' : ''}{#if tab.draft.trim()}<span class="tab-dirty" title="有未保存的草稿"></span>{/if}· {environment(tab.connection.environment)} · {tab.id}</button>
             <button class="secondary" aria-label={'重命名标签 ' + tab.id} onclick={() => { renameId=tab.id; renameTitle=tab.title; }}>✎</button>
             <button class="secondary tab-pin" aria-pressed={!!tab.pinned} title={tab.pinned ? '取消置顶' : '置顶标签'}
               aria-label={(tab.pinned ? '取消置顶 ' : '置顶 ') + tab.id} onclick={() => togglePin(tab)}>{tab.pinned ? '★' : '☆'}</button>
@@ -465,7 +469,7 @@
             <button type="button" disabled={tabs.length < 2} onclick={() => closeOtherTabs(tab.id)}>关闭其他标签</button>
             <button type="button" disabled={tabs.findIndex(item => item.id === tab.id) === 0} onclick={() => closeSideTabs(tab.id, 'left')}>关闭左侧标签</button>
             <button type="button" disabled={tabs.findIndex(item => item.id === tab.id) === tabs.length - 1} onclick={() => closeSideTabs(tab.id, 'right')}>关闭右侧标签</button>
-            <button type="button" disabled={tabs.length < 2} onclick={closeAllTabs}>关闭全部标签</button>
+            <button type="button" disabled={tabs.length < 2} onclick={closeAllTabsInternal}>关闭全部标签</button>
           </div>
         {/if}
       {/if}

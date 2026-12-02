@@ -34,6 +34,11 @@
 .tab-menu button:disabled{opacity:.5}
 .tab-pin[aria-pressed=true]{color:var(--action);background:var(--soft)}
 .history-sql mark{background:var(--soft);color:inherit;border-radius:3px;padding:0 1px}
+.tab-dirty{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--action);margin-inline-start:4px;vertical-align:1px}
+.result-rownum{width:44px;color:var(--muted);text-align:right;user-select:none;cursor:default}
+.env-badge{display:inline-block;padding:0 5px;border:1px solid var(--line);border-radius:4px;font-size:11px;line-height:16px}
+.env-badge.env-production{color:#b42318;border-color:#f0c4c0;background:#fdf3f2}
+:root[data-theme=dark] .env-badge.env-production{color:#fda4a4;border-color:#5a2a27;background:#2a1716}
 
 /* Workbench surfaces use split panes and compact controls. */
 .client-shell .workbench { gap:0; grid-template-columns:minmax(180px,252px) minmax(0,1fr); }

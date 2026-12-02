@@ -105,6 +105,15 @@
   function openScriptFromPalette(connectionId, script) {
     openScript(connectionId, script);
   }
+  function paletteAction(key) {
+    if (key === 'action:new-query') {
+      const connection = data.connections.find(row => row.id === $clientSurface.connectionId);
+      if (connection) openConnectionFromPalette(connection);
+      else report('请先在左侧选择一个连接。', true);
+    } else if (key === 'action:close-all') {
+      workbench?.closeAllTabs?.();
+    }
+  }
   function selectPersonal(key) {
     personalView = key;
     history.replaceState(null, '', key === 'workbench' ? '/' : '/#' + key);
@@ -247,7 +256,8 @@
 
 {#if data}
   <QuickOpen connections={data.connections} activeConnectionId={$clientSurface.connectionId}
-    onOpenConnection={openConnectionFromPalette} onOpenObject={openObjectFromPalette} onOpenScript={openScriptFromPalette} />
+    onOpenConnection={openConnectionFromPalette} onOpenObject={openObjectFromPalette} onOpenScript={openScriptFromPalette}
+    onAction={paletteAction} />
 {/if}
 
 {#if modal?.action === 'change_password'}

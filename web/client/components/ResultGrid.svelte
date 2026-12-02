@@ -110,13 +110,13 @@
     {#if search.trim()}<p>显示 {visible.length} / {result.rows.length} 行预览</p>{/if}
     <div class="table-scroll">
       <table aria-label="查询结果" class:grid-compact={density === 'compact'} class:grid-freeze-first={freeze}>
-        <thead><tr>{#each columns as {name:heading,index} (index)}<th scope="col" title={result.types?.[index]} style={columnStyle(index)}
+        <thead><tr><th class="result-rownum" scope="col" aria-label="行号">#</th>{#each columns as {name:heading,index} (index)}<th scope="col" title={result.types?.[index]} style={columnStyle(index)}
             aria-sort={index === sortColumn ? (ascending ? 'ascending' : 'descending') : undefined}>
           <button class="secondary result-sort" onclick={() => sort(index)}>{heading}{index === sortColumn ? (ascending ? ' ↑' : ' ↓') : ''}</button>
           <span class="result-resizer" role="separator" aria-orientation="vertical" title="拖拽调整列宽"
             class:active={resize === index} onmousedown={(event) => startResize(event, index)}></span>
         </th>{/each}</tr></thead>
-        <tbody>{#each visible as row}<tr>{#each columns as {index} (index)}<td>{row[index] ?? 'NULL'}</td>{/each}</tr>{/each}</tbody>
+        <tbody>{#each visible as row, rowIndex}<tr><td class="result-rownum">{rowIndex + 1}</td>{#each columns as {index} (index)}<td>{row[index] ?? 'NULL'}</td>{/each}</tr>{/each}</tbody>
       </table>
     </div>
   {/if}
