@@ -23,6 +23,8 @@ pub(super) enum Operation {
     Browse {
         #[serde(default)]
         offset: i64,
+        #[serde(default = "default_page_limit")]
+        limit: i64,
         sort: Option<String>,
         #[serde(default)]
         descending: bool,
@@ -48,6 +50,10 @@ pub(super) enum Action {
 
 fn identifier(value: &str) -> String {
     format!("\"{}\"", value.replace('"', "\"\""))
+}
+
+fn default_page_limit() -> i64 {
+    50
 }
 fn valid_name(value: &str) -> bool {
     !value.is_empty() && value.len() <= 512 && !value.contains('\0')
@@ -175,12 +181,14 @@ async fn perform(dsn: &str, input: &TableRequest, may_edit: bool) -> Result<Valu
     match &input.operation {
         Operation::Browse {
             offset,
+            limit,
             sort,
             descending,
             filter_column,
             filter,
         } => {
             if !(0..=100_000).contains(offset)
+                || !(1..=200).contains(limit)
                 || filter.as_ref().is_some_and(|text| text.len() > 2048)
             {
                 return Err(Error(StatusCode::BAD_REQUEST));
@@ -213,16 +221,18 @@ async fn perform(dsn: &str, input: &TableRequest, may_edit: bool) -> Result<Valu
                 format!("ORDER BY {}", ordering.join(", "))
             };
             let text = filter.as_deref().unwrap_or("");
+            let page = *limit as usize;
             let sql = format!(
-                "SELECT to_jsonb(t)::text FROM {qualified} t {predicate} {order} LIMIT 51 OFFSET $2"
+                "SELECT to_jsonb(t)::text FROM {qualified} t {predicate} {order} LIMIT {} OFFSET $2",
+                page + 1
             );
             let raw = tx
                 .query(&sql, &[&text, offset])
                 .await
                 .map_err(target_error)?;
-            let items: Vec<String> = raw.iter().take(50).map(|row| row.get(0)).collect();
+            let items: Vec<String> = raw.iter().take(page).map(|row| row.get(0)).collect();
             Ok(
-                json!({"columns":columns,"items":items,"next_offset":(raw.len()>50).then(||offset+50),
+                json!({"columns":columns,"items":items,"next_offset":(raw.len()>page).then(||offset+page as i64),"page_limit":page,
                 "editable":may_edit&&!keys.is_empty()}),
             )
         }

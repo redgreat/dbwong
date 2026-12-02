@@ -206,12 +206,14 @@ pub async fn perform(
     match &input.operation {
         Operation::Browse {
             offset,
+            limit,
             sort,
             descending,
             filter_column,
             filter,
         } => {
             if !(0..=100_000).contains(offset)
+                || !(1..=200).contains(limit)
                 || filter.as_ref().is_some_and(|value| value.len() > 2048)
             {
                 return Err(bad());
@@ -253,10 +255,11 @@ pub async fn perform(
                 .map(|(name, _, _)| sql.text(&sql.identifier(name)))
                 .collect::<Vec<_>>()
                 .join(", ");
+            let page = *limit as usize;
             let limits = if mysql {
-                format!("LIMIT 51 OFFSET {offset}")
+                format!("LIMIT {} OFFSET {offset}", page + 1)
             } else {
-                format!("OFFSET {offset} ROWS FETCH NEXT 51 ROWS ONLY")
+                format!("OFFSET {offset} ROWS FETCH NEXT {} ROWS ONLY", page + 1)
             };
             let statement = format!(
                 "SELECT {projection} FROM {table} {filters} ORDER BY {} {limits}",
@@ -265,7 +268,7 @@ pub async fn perform(
             let rows = driver.read(&statement, &sql.parameters).await?;
             let items = rows
                 .iter()
-                .take(50)
+                .take(page)
                 .map(|row| {
                     serde_json::to_string(
                         &columns
@@ -278,7 +281,7 @@ pub async fn perform(
                 })
                 .collect::<Result<Vec<_>>>()?;
             Ok(
-                json!({"columns":columns,"items":items,"next_offset":(rows.len()>50).then(||offset+50),"editable":may_edit&&!keys.is_empty()}),
+                json!({"columns":columns,"items":items,"next_offset":(rows.len()>page).then(||offset+page as i64),"page_limit":page,"editable":may_edit&&!keys.is_empty()}),
             )
         }
         Operation::Edit {

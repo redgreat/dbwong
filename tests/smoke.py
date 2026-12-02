@@ -521,6 +521,10 @@ if probe_dsn:
     current=table_call("browse")["data"]["items"][0]
     table_call("edit",action="delete",original=current,apply=True)
     assert table_call("browse")["data"]["items"] == []
+    small = table_call("browse", offset=0, limit=25)["data"]
+    assert small["page_limit"] == 25
+    table_call("browse", 400, offset=0, limit=201)
+    table_call("browse", 400, offset=0, limit=0)
     workbench(f"DROP TABLE {table_id}", "ddl")
     print("PASS M2: estimated plan, real PostgreSQL cancellation, parameterized row CRUD and conflict detection")
 

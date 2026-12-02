@@ -27,6 +27,30 @@ const freezeKey = (username) => `dbwong-grid-freeze:${username}`;
 
 const hiddenKey = (username) => `dbwong-grid-hidden:${username}`;
 
+const pageSizeKey = (username) => `dbwong-grid-page-size:${username}`;
+export const GRID_PAGE_SIZES = [
+  { value: 25, label: '25 行/页' },
+  { value: 50, label: '50 行/页' },
+  { value: 100, label: '100 行/页' },
+];
+
+export function loadPageSize(username) {
+  if (!username) return 50;
+  try {
+    const value = Number(localStorage.getItem(pageSizeKey(username)));
+    return [25, 50, 100].includes(value) ? value : 50;
+  } catch {
+    return 50;
+  }
+}
+
+export function savePageSize(username, size) {
+  if (!username) return;
+  try {
+    localStorage.setItem(pageSizeKey(username), String(size));
+  } catch {}
+}
+
 export function loadHiddenColumns(username) {
   if (!username) return [];
   try {

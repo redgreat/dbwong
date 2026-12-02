@@ -1,13 +1,19 @@
 <script>
   import { api } from '../../shared/api.js';
-  import { loadFreezeFirstColumn, saveFreezeFirstColumn } from '../gridDensity.js';
+  import { GRID_PAGE_SIZES, loadFreezeFirstColumn, loadPageSize, saveFreezeFirstColumn, savePageSize } from '../gridDensity.js';
   import Modal from '../../shared/components/Modal.svelte';
 
   let { connection, object, onExport, density = 'standard', username = '' } = $props();
   let freeze = $state(loadFreezeFirstColumn(username));
+  let pageSize = $state(loadPageSize(username));
   function toggleFreeze(event) {
     freeze = event.currentTarget.checked;
     saveFreezeFirstColumn(username, freeze);
+  }
+  function changePageSize(event) {
+    pageSize = Number(event.currentTarget.value);
+    savePageSize(username, pageSize);
+    void load(0);
   }
   let page = $state(null);
   let offset = $state(0);
@@ -43,7 +49,7 @@
     message = '';
     try {
       const result = await request('browse', {
-        offset:next, sort:sort || null, descending, filter_column:filterColumn || null, filter
+        offset:next, limit:pageSize, sort:sort || null, descending, filter_column:filterColumn || null, filter
       });
       page = result.data;
       offset = next;
@@ -106,7 +112,12 @@
       </table>
     </div>
     <div class="row-actions">
-      <button class="secondary" disabled={busy || !offset} onclick={() => load(offset-50)}>上一页</button>
+      <label class="result-freeze">每页行数
+        <select aria-label="表数据每页行数" value={pageSize} onchange={changePageSize}>
+          {#each GRID_PAGE_SIZES as size (size.value)}<option value={size.value}>{size.label}</option>{/each}
+        </select>
+      </label>
+      <button class="secondary" disabled={busy || !offset} onclick={() => load(Math.max(0, offset-pageSize))}>上一页</button>
       <button class="secondary" disabled={busy || page.next_offset === null} onclick={() => load(page.next_offset)}>下一页</button>
     </div>
   {/if}
