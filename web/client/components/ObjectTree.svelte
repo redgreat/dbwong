@@ -2,6 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { api } from '../../shared/api.js';
   import { loadVisibleNamespaces, saveVisibleNamespaces } from '../visibleNamespaces.js';
+  import { loadExpandedNamespaces, saveExpandedNamespaces } from '../treeExpansion.js';
 
   let { connection, onObject, onQuery, onCopy, activeObject, canBrowse } = $props();
   let schemas = $state(null);
@@ -11,6 +12,7 @@
   let objectMenu = $state(null);
   let filterOpen = $state(false);
   let visible = $state(loadVisibleNamespaces(connection.id));
+  let hydrated = $state(false);
   let searchTerm = $state('');
   let results = $state([]);
   let searching = $state(false);
@@ -86,9 +88,22 @@
       schemas = (await browse('namespaces')).rows;
       expanded = {};
       objectMenu = null;
+      const available = schemas.map(([name]) => name);
+      for (const schema of loadExpandedNamespaces(connection.id).filter((name) => available.includes(name))) {
+        void expand(schema);
+      }
     } catch (failure) { error = failure.message; }
-    finally { loading = false; }
+    finally {
+      loading = false;
+      hydrated = true;
+    }
   }
+
+  // 展开状态按连接持久化，下次进入自动恢复。首次加载完成前不写，避免覆盖已保存状态。
+  $effect(() => {
+    if (!hydrated) return;
+    saveExpandedNamespaces(connection.id, Object.keys(expanded).map((key) => key.slice(1)));
+  });
 
   async function expand(schema) {
     const key = ':' + schema;
