@@ -484,7 +484,7 @@
           {#each active.object.indexes as [name, definition]}<p><strong>{name}</strong> · <code>{definition}</code></p>{/each}
           {#key [active.connection.id,active.object.schema,active.object.object]}
             {#if ['postgres','mysql','mssql'].includes(active.connection.engine)}
-              <TableData connection={active.connection} object={active.object} density={density}
+              <TableData connection={active.connection} object={active.object} density={density} username={username}
                 onExport={(spec) => { excel = {kind:'export', mode:'table', ...spec}; }} />
             {/if}
             <StructurePreview engine={active.connection.engine} object={active.object}
