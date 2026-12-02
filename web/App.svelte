@@ -9,6 +9,7 @@
   import PersonalScripts from './client/PersonalScripts.svelte';
   import PersonalConnections from './client/PersonalConnections.svelte';
   import ClientSettings from './client/ClientSettings.svelte';
+  import Agent from './client/Agent.svelte';
   import ClientToolbar from './client/ClientToolbar.svelte';
   import QuickOpen from './client/QuickOpen.svelte';
   import { quickOpenOpen } from './client/quickOpen.js';
@@ -121,7 +122,7 @@
   function syncView() {
     const key = location.hash.slice(1);
     if (admin && Object.hasOwn(menus,key)) view = key;
-    if (!admin && ['workbench','connections','scripts','audit','releases','settings'].includes(key)) personalView = key;
+    if (!admin && ['workbench','connections','scripts','audit','releases','settings','agent'].includes(key)) personalView = key;
   }
   function toggleTheme() {
     dark = !dark;
@@ -141,6 +142,28 @@
     try { await api('/api/logout', {}); location.reload(); }
     catch (error) { report(error.message, true); }
   }
+  // 支持 #open=<连接>&object=<schema.table> 深链接（标签分离窗口用）。
+  let deepLinkDone = false;
+  $effect(() => {
+    if (!data || deepLinkDone) return;
+    deepLinkDone = true;
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    const connectionId = params.get('open');
+    if (!connectionId) return;
+    selectPersonal('workbench');
+    const connection = data.connections.find(row => row.id === connectionId);
+    if (!connection) {
+      report('链接中的连接不可用。', true);
+      return;
+    }
+    openConnectionFromPalette(connection);
+    const object = params.get('object');
+    if (object) {
+      const [schema, table] = object.split('.');
+      if (schema && table) workbench?.openObject?.(connection, schema, table);
+    }
+  });
+
   onMount(() => {
     dark = localStorage.getItem('dbwong-theme') === 'dark';
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -245,6 +268,8 @@
             <ReleasesPage {report} />
           {:else if personalView === 'settings'}
             <ClientSettings {dark} {toggleTheme} {sidebarOpen} {toggleSidebar} {toolbar} onToolbarChange={updateToolbar} />
+          {:else if personalView === 'agent'}
+            <Agent username={username} />
           {/if}
         </div>
       {/if}

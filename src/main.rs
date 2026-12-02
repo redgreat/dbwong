@@ -663,7 +663,11 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             tx.batch_execute(include_str!("../migrations/004.sql"))
                 .await?;
         }
-        if schema_version(&*tx).await? != 4 {
+        if schema_version(&*tx).await? == 4 {
+            tx.batch_execute(include_str!("../migrations/005.sql"))
+                .await?;
+        }
+        if schema_version(&*tx).await? != 5 {
             return Err("unsupported dbwong schema version".into());
         }
         if !tx
@@ -685,7 +689,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         tx.commit().await?;
         return Ok(());
     }
-    if schema_version(&**db).await? != 4 {
+    if schema_version(&**db).await? != 5 {
         return Err("apply the current schema with dbwong migrate before starting".into());
     }
     if command.as_deref() == Some("set-admin-password") {
@@ -801,6 +805,10 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/releases/{id}",
             get(client::releases::detail).post(client::releases::decide),
+        )
+        .route(
+            "/api/admin/releases/{id}/execute",
+            axum::routing::post(client::releases::execute),
         )
         .route("/api/admin/probe", post(probe::probe))
         .route("/api/admin", get(overview).post(change))

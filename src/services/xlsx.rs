@@ -152,15 +152,14 @@ pub fn read_sheet(data: &[u8], sheet: &str) -> Result<Grid, String> {
 }
 
 /// 将文本网格写出为 XLSX 字节。列类型决定数值/文本单元格，日期列以 ISO 文本写入。
-pub fn write(
+fn write_sheet(
+    workbook: &mut rust_xlsxwriter::Workbook,
     sheet_name: &str,
     columns: &[String],
     types: &[String],
     rows: &[Vec<Option<String>>],
     header: bool,
-) -> Result<Vec<u8>, String> {
-    use rust_xlsxwriter::Workbook;
-    let mut workbook = Workbook::new();
+) -> Result<(), String> {
     let worksheet = workbook.add_worksheet();
     worksheet
         .set_name(normalize_sheet_name(sheet_name))
@@ -198,6 +197,40 @@ pub fn write(
                 _ => write_text(worksheet, excel_row, excel_column, value)?,
             }
         }
+    }
+    Ok(())
+}
+
+pub fn write(
+    sheet_name: &str,
+    columns: &[String],
+    types: &[String],
+    rows: &[Vec<Option<String>>],
+    header: bool,
+) -> Result<Vec<u8>, String> {
+    use rust_xlsxwriter::Workbook;
+    let mut workbook = Workbook::new();
+    write_sheet(&mut workbook, sheet_name, columns, types, rows, header)?;
+    workbook.save_to_buffer().map_err(|error| error.to_string())
+}
+
+/// 大结果集分批写入多个工作表，避免单个表过大。
+pub fn write_sheets(
+    sheet_name: &str,
+    columns: &[String],
+    types: &[String],
+    chunks: &[&[Vec<Option<String>>]],
+    header: bool,
+) -> Result<Vec<u8>, String> {
+    use rust_xlsxwriter::Workbook;
+    let mut workbook = Workbook::new();
+    for (index, chunk) in chunks.iter().enumerate() {
+        let name = if chunks.len() == 1 {
+            normalize_sheet_name(sheet_name)
+        } else {
+            normalize_sheet_name(&format!("{sheet_name}{}", index + 1))
+        };
+        write_sheet(&mut workbook, &name, columns, types, chunk, header)?;
     }
     workbook.save_to_buffer().map_err(|error| error.to_string())
 }
@@ -271,8 +304,24 @@ mod tests {
     }
 
     #[test]
-    fn long_numbers_fall_back_to_text_cells() {
-        assert_eq!(significant_digits("0.3500000"), 2);
+    fn large_results_split_into_multiple_sheets() {
+        let columns = vec!["编号".to_string()];
+        let types = vec!["varchar".to_string()];
+        let chunk_a: Vec<Vec<Option<String>>> =
+            (0..2).map(|i| vec![Some(format!("a{i}"))]).collect();
+        let chunk_b: Vec<Vec<Option<String>>> =
+            (0..1).map(|i| vec![Some(format!("b{i}"))]).collect();
+        let chunks: Vec<&[Vec<Option<String>>]> = vec![&chunk_a, &chunk_b];
+        let data = write_sheets("导出结果", &columns, &types, &chunks, true).expect("write sheets");
+        assert_eq!(
+            sheet_names(&data).unwrap(),
+            vec!["导出结果1".to_string(), "导出结果2".to_string()]
+        );
+        assert_eq!(read_sheet(&data, "导出结果2").unwrap().rows.len(), 1);
+    }
+
+    #[test]
+    fn long_numbers_fall_back_to_text_cells() {        assert_eq!(significant_digits("0.3500000"), 2);
         assert_eq!(significant_digits("1234567890123456"), 16);
         assert!(excel_number("1234567890123456").is_none());
         assert_eq!(excel_number("0.3500000"), Some(0.35));

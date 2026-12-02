@@ -38,6 +38,15 @@ pub(super) enum Operation {
         #[serde(default)]
         apply: bool,
     },
+    /// 单元格级批量编辑：一次事务内更新多行的单个字段。
+    Patch { changes: Vec<CellChange> },
+}
+
+#[derive(Deserialize)]
+pub(super) struct CellChange {
+    pub(super) original: String,
+    pub(super) column: String,
+    pub(super) value: Option<String>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -89,7 +98,10 @@ pub async fn handle(
     if !matches!(engine.as_str(), "postgres" | "mysql" | "mssql") {
         return Err(Error(StatusCode::UNPROCESSABLE_ENTITY));
     }
-    let edit = matches!(input.operation, Operation::Edit { .. });
+    let edit = matches!(
+        input.operation,
+        Operation::Edit { .. } | Operation::Patch { .. }
+    );
     let may_edit = target.get::<_, i32>(2) >= 2 && target.get::<_, String>(3) == "test";
     if edit && !may_edit {
         return Err(Error(StatusCode::FORBIDDEN));
@@ -143,7 +155,10 @@ async fn perform(dsn: &str, input: &TableRequest, may_edit: bool) -> Result<Valu
     let mut client = postgres::connect(dsn)
         .await
         .map_err(|_| Error(StatusCode::UNPROCESSABLE_ENTITY))?;
-    let apply = matches!(input.operation, Operation::Edit { apply: true, .. });
+    let apply = matches!(
+        input.operation,
+        Operation::Edit { apply: true, .. } | Operation::Patch { .. }
+    );
     let tx = client
         .build_transaction()
         .read_only(!apply)
@@ -303,6 +318,65 @@ async fn perform(dsn: &str, input: &TableRequest, may_edit: bool) -> Result<Valu
             }
             tx.commit().await.map_err(target_error)?;
             Ok(json!({"sql":sql,"affected":affected}))
+        }
+        Operation::Patch { changes } => {
+            if keys.is_empty() || changes.is_empty() || changes.len() > 200 {
+                return Err(Error(StatusCode::BAD_REQUEST));
+            }
+            let mut affected_total = 0u64;
+            for change in changes {
+                let name = change.column.as_str();
+                if !columns
+                    .iter()
+                    .any(|(column, editable, _)| column == name && *editable)
+                {
+                    return Err(Error(StatusCode::BAD_REQUEST));
+                }
+                let before = parse_object(&change.original)?;
+                if keys
+                    .iter()
+                    .any(|key| before.get(*key).is_none_or(Value::is_null))
+                {
+                    return Err(Error(StatusCode::BAD_REQUEST));
+                }
+                let predicate = keys
+                    .iter()
+                    .map(|field| {
+                        format!(
+                            "(to_jsonb(t)->{}) = ($1::text::jsonb->{})",
+                            sql_string(field),
+                            sql_string(field)
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" AND ");
+                let mut fields = serde_json::Map::new();
+                fields.insert(
+                    name.to_string(),
+                    match &change.value {
+                        Some(value) => Value::String(value.clone()),
+                        None => Value::Null,
+                    },
+                );
+                let values =
+                    serde_json::to_string(&Value::Object(fields)).map_err(|_| Error(StatusCode::BAD_REQUEST))?;
+                let quoted = identifier(name);
+                let sql = format!(
+                    "UPDATE {qualified} t SET {quoted}=p.{quoted}
+                     FROM jsonb_populate_record(NULL::{qualified},$2::text::jsonb) p
+                     WHERE {predicate} AND to_jsonb(t)=$1::text::jsonb"
+                );
+                let affected = tx
+                    .execute(&sql, &[&change.original, &values])
+                    .await
+                    .map_err(target_error)?;
+                if affected != 1 {
+                    return Err(Error(StatusCode::CONFLICT));
+                }
+                affected_total += affected;
+            }
+            tx.commit().await.map_err(target_error)?;
+            Ok(json!({"affected":affected_total,"changed":changes.len() as u64}))
         }
     }
 }

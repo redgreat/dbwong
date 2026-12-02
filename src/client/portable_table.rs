@@ -375,6 +375,75 @@ pub async fn perform(
             driver.control("COMMIT").await?;
             Ok(json!({"sql":statement,"affected":count}))
         }
+        Operation::Patch { changes } => {
+            if !may_edit || keys.is_empty() || changes.is_empty() || changes.len() > 200 {
+                return Err(bad());
+            }
+            // 先构建全部语句，再开事务逐条执行，任一条失败即整体回滚。
+            let mut planned = Vec::new();
+            for change in changes {
+                let mut sql = Sql {
+                    mysql,
+                    parameters: Vec::new(),
+                };
+                let name = change.column.as_str();
+                if !columns
+                    .iter()
+                    .any(|(column, editable, _)| column == name && *editable)
+                {
+                    return Err(bad());
+                }
+                let before = parse_object(&change.original)?;
+                if columns
+                    .iter()
+                    .any(|(column, _, _)| !before.contains_key(column))
+                    || keys
+                        .iter()
+                        .any(|key| before.get(*key).is_none_or(Value::is_null))
+                {
+                    return Err(bad());
+                }
+                let mut parts = Vec::new();
+                for (column, _, _) in &columns {
+                    let identifier = sql.identifier(column);
+                    match scalar(&before[column])? {
+                        None => parts.push(format!("{identifier} IS NULL")),
+                        Some(value) => {
+                            let lhs = sql.bytes(&sql.text(&identifier));
+                            let param = sql.bind(Some(value));
+                            parts.push(format!("{lhs}={}", sql.bytes(&param)));
+                        }
+                    }
+                }
+                let value_param = sql.bind(change.value.clone());
+                let statement = format!(
+                    "UPDATE {table} SET {}={} WHERE {}",
+                    sql.identifier(name),
+                    value_param,
+                    parts.join(" AND ")
+                );
+                planned.push((statement, sql.parameters));
+            }
+            driver
+                .control(if mysql {
+                    "START TRANSACTION"
+                } else {
+                    "BEGIN TRANSACTION"
+                })
+                .await?;
+            let mut affected_total = 0u64;
+            for (statement, parameters) in planned {
+                match driver.modify(&statement, &parameters).await {
+                    Ok(1) => affected_total += 1,
+                    _ => {
+                        let _ = driver.control("ROLLBACK").await;
+                        return Err(Error(StatusCode::CONFLICT));
+                    }
+                }
+            }
+            driver.control("COMMIT").await?;
+            Ok(json!({"affected":affected_total,"changed":changes.len() as u64}))
+        }
     }
 }
 

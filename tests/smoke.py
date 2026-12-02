@@ -479,6 +479,15 @@ if probe_dsn:
     assert any(event["sql"] == f"DROP TABLE {ident}" for event in call(admin, "/api/audit")["events"])
     assert all(event["sql"] is None for event in call(other, "/api/audit")["events"])
     assert any(item["status"] == "denied" and item["connection"] == prod_id for item in history)
+
+    # R09：已批准版本可执行一次到生产，全部成功才标记 released。
+    executed = call(admin, f"/api/admin/releases/{release['id']}/execute", {"connection": prod_id})
+    assert executed["status"] == "ok", executed
+    assert next(row for row in call(dba, "/api/releases")["entries"]
+                if row["id"] == release["id"])["status"] == "released"
+    call(admin, f"/api/admin/releases/{release['id']}/execute", {"connection": prod_id}, 409)
+    assert any(event["action"] == "release.execute.ok" and event["subject"] == release["id"]
+               for event in call(admin, "/api/audit")["events"]), "execute audit missing"
     call(admin, "/api/admin", {**query_grant,"allow":False}, 204)
     call(dba, meta, {"kind":"namespaces","connection":query_id}, 403)
     print("PASS M2: capabilities, PostgreSQL metadata, test DML/DDL, production guard and private query history")
@@ -523,6 +532,19 @@ if probe_dsn:
     current=table_call("browse")["data"]["items"][0]
     table_call("edit",action="delete",original=current,apply=True)
     assert table_call("browse")["data"]["items"] == []
+    # 单元格级批量编辑：一次事务内更新多行，任一失败整体回滚。
+    table_call("edit", action="insert", values='{"part":1,"id":1,"label":"a"}', apply=True)
+    table_call("edit", action="insert", values='{"part":1,"id":2,"label":"b"}', apply=True)
+    patch_rows = table_call("browse", sort="id")["data"]["items"]
+    assert len(patch_rows) == 2
+    patched = table_call("patch", changes=[
+        {"original": patch_rows[0], "column": "label", "value": "x"},
+        {"original": patch_rows[1], "column": "label", "value": "y"},
+    ])
+    assert patched["data"]["changed"] == 2
+    edited_items = table_call("browse", sort="id")["data"]["items"]
+    assert [json.loads(item)["label"] for item in edited_items] == ["x", "y"], edited_items
+    table_call("patch", 400, changes=[{"original": patch_rows[0], "column": "absent", "value": "z"}])
     small = table_call("browse", offset=0, limit=25)["data"]
     assert small["page_limit"] == 25
     table_call("browse", 400, offset=0, limit=201)

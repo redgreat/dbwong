@@ -18,7 +18,8 @@ const MAX_ROWS: usize = 200_000;
 const PREVIEW_ROWS: usize = 50;
 const EXPORT_PAGE_ROWS: usize = 100;
 const EXPORT_TABLE_PAGE_ROWS: usize = 50;
-const EXPORT_MAX_ROWS: usize = 100_000;
+const EXPORT_MAX_ROWS: usize = 270_000;
+const EXPORT_SHEET_ROWS: usize = 90_000;
 const MAX_ERRORS: usize = 50;
 const XLSX_CONTENT_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -1319,13 +1320,24 @@ pub async fn export(
         }
     };
 
+    // 超过单表上限时按工作表分批，避免大结果集被截断。
+    let chunks: Vec<&[Vec<Option<String>>]> = rows.chunks(EXPORT_SHEET_ROWS).collect();
     let summary = format!(
-        "{}导出 {} 行{}",
+        "{}导出 {} 行{}{}",
         scope.label(),
         rows.len(),
+        if chunks.len() > 1 {
+            format!("（{} 个工作表）", chunks.len())
+        } else {
+            String::new()
+        },
         if truncated { "（已截断）" } else { "" }
     );
-    let data = match services::xlsx::write(&sheet, &columns, &types, &rows, request.header()) {
+    let data = match if chunks.len() > 1 {
+        services::xlsx::write_sheets(&sheet, &columns, &types, &chunks, request.header())
+    } else {
+        services::xlsx::write(&sheet, &columns, &types, &rows, request.header())
+    } {
         Ok(data) => data,
         Err(_) => {
             finish_export(

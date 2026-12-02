@@ -10,7 +10,10 @@
   let busy = $state(false);
   let selected = $state(null);
   let note = $state('');
-  const statuses = {pending:'待审核', approved:'已通过', rejected:'已驳回'};
+  const statuses = {pending:'待审核', approved:'已通过', rejected:'已驳回', released:'已执行'};
+  let targets = $state([]);
+  let targetId = $state('');
+  let running = $state(false);
 
   async function load(append = false) {
     if (busy) return;
@@ -24,9 +27,32 @@
   }
   async function detail(row) {
     busy = true;
-    try { selected = {...row, ...(await api('/api/releases/' + row.id))}; note = ''; }
+    try {
+      selected = {...row, ...(await api('/api/releases/' + row.id))};
+      note = '';
+      targets = [];
+      targetId = '';
+      if (admin && selected.status === 'approved') {
+        const overview = await api('/api/admin');
+        targets = (overview.connections ?? []).filter(
+          connection => connection.environment === 'production' && connection.engine === selected.engine,
+        );
+      }
+    }
     catch (error) { report(error.message,true); }
     finally { busy = false; }
+  }
+  async function execute() {
+    if (running || !targetId) return;
+    running = true;
+    try {
+      const result = await api('/api/admin/releases/' + selected.id + '/execute', {connection: targetId});
+      report(`已执行到生产：${result.status === 'ok' ? '成功' : '失败'}，影响 ${result.affected} 行`);
+      selected = null;
+      targetId = '';
+      await load();
+    } catch (error) { report(error.message,true); }
+    finally { running = false; }
   }
   async function requestAi() {
     if (busy) return;
@@ -74,6 +100,20 @@
       <h2>AI 审核建议</h2><pre class="script-body">{selected.ai_note}</pre>
     {:else}<p>AI 审核：{selected.ai_available ? '暂无建议' : '服务未配置'}</p>{/if}
     {#if admin && selected.status === 'pending'}<label>人工审核意见<textarea bind:value={note} maxlength="2000" rows="3"></textarea></label>{/if}
+    {#if admin && selected.status === 'approved'}
+      <h2>执行到生产</h2>
+      {#if targets.length}
+        <div class="row-actions">
+          <label>生产连接
+            <select bind:value={targetId}>
+              <option value="">选择生产连接</option>
+              {#each targets as connection (connection.id)}<option value={connection.id}>{connection.name}</option>{/each}
+            </select>
+          </label>
+          <button disabled={running || !targetId} onclick={execute}>执行该版本</button>
+        </div>
+      {:else}<p>没有引擎匹配的生产连接可用于执行。</p>{/if}
+    {/if}
     <pre class="script-body">{selected.body}</pre>
   </section>
 {:else}

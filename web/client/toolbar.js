@@ -2,7 +2,7 @@
 // 右侧次常用操作、独立控件区，以及一个可固定到左侧的“更多”菜单。
 export const TOOLBAR_ITEM_GROUPS = {
   primary: ['newQuery', 'importExcel', 'exportExcel', 'connections', 'scripts'],
-  menu: ['quickOpen', 'history', 'audit', 'releases'],
+  menu: ['quickOpen', 'history', 'audit', 'releases', 'agent'],
   right: ['theme', 'account'],
   controls: ['settings', 'logout'],
 };
@@ -17,6 +17,7 @@ export const TOOLBAR_ITEMS = {
   quickOpen: { label: '命令面板', icon: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>' },
   audit: { label: '审计日志', icon: '<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>' },
   releases: { label: '发布审核', icon: '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>' },
+  agent: { label: 'AI 助手', icon: '<rect x="4" y="8" width="16" height="10" rx="3"/><path d="M12 8V4"/><circle cx="12" cy="4" r="1.6"/><path d="M9 12h.01M15 12h.01"/>' },
   theme: { label: '界面主题', icon: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2m10-10 2-2"/>' },
   account: { label: '账号', icon: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/>' },
   settings: { label: '工作台设置', icon: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2m10-10 2-2"/>' },
@@ -30,7 +31,7 @@ export const DEFAULT_TOOLBAR_STATE = {
   pinned: [],
 };
 
-const PAGE_KEYS = ['connections', 'scripts', 'audit', 'releases', 'settings'];
+const PAGE_KEYS = ['connections', 'scripts', 'audit', 'releases', 'settings', 'agent'];
 export const PAGE_LABELS = {
   workbench: '我的工作台',
   connections: '我的连接',
@@ -38,6 +39,7 @@ export const PAGE_LABELS = {
   audit: '审计日志',
   releases: '发布审核',
   settings: '工作台设置',
+  agent: 'AI 助手',
 };
 
 function has(value, known) {

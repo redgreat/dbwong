@@ -36,6 +36,52 @@
   let editor = $state(null);
   let preview = $state('');
   let error = $state('');
+  // 单元格级批量编辑：双击进入编辑，统一提交为一次 patch。
+  let edits = $state({});
+  let editing = $state(null);
+  const pendingEdits = $derived(
+    Object.values(edits).reduce((total, row) => total + Object.keys(row).length, 0),
+  );
+  function startCellEdit(rowIndex, name, current) {
+    edits = {
+      ...edits,
+      [rowIndex]: { ...(edits[rowIndex] ?? {}), [name]: current },
+    };
+    editing = { rowIndex, name };
+  }
+  function setCellEdit(rowIndex, name, value) {
+    edits = {
+      ...edits,
+      [rowIndex]: { ...(edits[rowIndex] ?? {}), [name]: value },
+    };
+  }
+  const isEditing = (rowIndex, name) =>
+    editing?.rowIndex === rowIndex && editing.name === name;
+
+  async function saveEdits() {
+    if (busy || !pendingEdits) return;
+    const changes = [];
+    for (const [rowIndex, row] of Object.entries(edits)) {
+      const original = page.items[Number(rowIndex)];
+      if (!original) continue;
+      for (const [column, value] of Object.entries(row)) {
+        changes.push({ original, column, value });
+      }
+    }
+    busy = true;
+    try {
+      const result = await request('patch', { changes });
+      message = `已更新 ${result.data.changed} 个单元格。`;
+      edits = {};
+      editing = null;
+      busy = false;
+      await load(offset);
+    } catch (failure) {
+      message = failure.status === 409 ? '记录已变化，请刷新后重试。' : failure.message;
+    } finally {
+      busy = false;
+    }
+  }
 
   function cells(row) {
     return JSON.parse(row, (_key, value, context) =>
@@ -103,6 +149,8 @@
             onchange={(event) => toggleColumn(name, event.currentTarget.checked)}>{name}</label>
         {/each}
       </details>
+      {#if page?.editable}<button class="secondary" type="button" disabled={busy || !pendingEdits}
+        onclick={saveEdits}>保存单元格修改（{pendingEdits}）</button>{/if}
       <button class="secondary" disabled={busy} onclick={() => load()}>{page ? '重新查询' : '浏览表数据'}</button>
       {#if page}<button class="secondary" disabled={busy} onclick={() => onExport?.({
         schema:object.schema, table:object.object, offset, sort, descending, filterColumn, filter
@@ -121,8 +169,23 @@
     </div>
     <div class="table-scroll">
       <table aria-label="表行" class:grid-compact={density === 'compact'} class:grid-freeze-first={freeze}><thead><tr>{#each shown as [name]}<th scope="col">{name}</th>{/each}{#if page.editable}<th>操作</th>{/if}</tr></thead>
-        <tbody>{#each page.items as item}{@const row = cells(item)}
-          <tr>{#each shown as [name]}<td class="table-data-cell" title={display(row[name])}>{display(row[name])}</td>{/each}{#if page.editable}
+        <tbody>{#each page.items as item, rowIndex}{@const row = cells(item)}
+          <tr>{#each shown as [name]}<td class="table-data-cell"
+              class:cell-editing={page.editable && isEditing(rowIndex, name)}
+              title={page.editable ? '双击编辑单元格' : display(row[name])}
+              ondblclick={() => { if (page.editable) startCellEdit(rowIndex, name, display(row[name])); }}>
+              {#if page.editable && isEditing(rowIndex, name)}
+                <input class="cell-input" aria-label={'编辑 ' + name} value={edits[rowIndex]?.[name] ?? ''}
+                  oninput={(event) => setCellEdit(rowIndex, name, event.currentTarget.value)}
+                  onchange={(event) => setCellEdit(rowIndex, name, event.currentTarget.value)}
+                  onkeydown={(event) => {
+                    if (event.key === 'Enter') { setCellEdit(rowIndex, name, event.currentTarget.value); editing = null; }
+                    if (event.key === 'Escape') { editing = null; }
+                  }}
+                  onblur={(event) => { if (editing?.rowIndex === rowIndex && editing.name === name) setCellEdit(rowIndex, name, event.currentTarget.value); }}>
+              {:else if edits[rowIndex]?.[name] !== undefined}
+                <span class="cell-dirty">{display(edits[rowIndex][name])}</span>
+              {:else}{display(row[name])}{/if}</td>{/each}{#if page.editable}
           <td><div class="row-actions"><button class="secondary" onclick={() => edit('update',item)}>改行</button>
           <button class="secondary destructive" onclick={() => edit('delete',item)}>删行</button></div></td>{/if}</tr>
         {:else}<tr><td colspan={shown.length + Number(page.editable)}>暂无数据</td></tr>{/each}</tbody>

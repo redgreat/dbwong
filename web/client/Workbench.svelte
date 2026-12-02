@@ -331,6 +331,14 @@
       tab.title, tab.cloud ? $state.snapshot(tab.cloud) : null);
     closeTabMenu();
   }
+  // 分离窗口：另开一个浏览器窗口并深链接到当前连接/对象。
+  function detachTab(tab) {
+    const params = new URLSearchParams();
+    params.set('open', tab.connection.id);
+    if (tab.object) params.set('object', tab.object.schema + '.' + tab.object.object);
+    window.open(window.location.origin + '/#' + params.toString(), '_blank', 'noopener');
+    closeTabMenu();
+  }
   function closeOtherTabs(id) {
     for (const tab of [...tabs]) if (tab.id !== id && !tab.pinned) close(tab.id);
     closeTabMenu();
@@ -524,6 +532,7 @@
                 onclick={() => setTabColor(tab.connection.id, '')}>清除</button>
             </div>
             <button type="button" onclick={() => togglePin(tab)}>{tab.pinned ? '取消置顶' : '置顶标签'}</button>
+            <button type="button" onclick={() => { closeTabMenu(); detachTab(tab); }}>在新窗口打开</button>
             <button type="button" onclick={() => duplicateTab(tab)}>复制标签</button>
             <button type="button" disabled={tab.running || !!tab.transaction || tab.pinned} onclick={() => { closeTabMenu(); requestClose(tab); }}>关闭标签</button>
             <button type="button" disabled={tabs.length < 2} onclick={() => closeOtherTabs(tab.id)}>关闭其他标签</button>

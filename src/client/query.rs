@@ -56,8 +56,16 @@ impl Mode {
     }
 }
 
-fn dialect(engine: &str) -> &'static dyn Dialect {
-    match engine {
+// 供发布执行复用：把脚本正文拆成语句并标注只读/写/DDL。
+pub(crate) fn release_statements(sql: &str, engine: &str) -> Result<Vec<(String, i32)>> {
+    let mut out = Vec::new();
+    for (statement, _line) in script_statements(sql, engine)? {
+        out.push((statement.to_string(), action_for(&statement)?.rank()));
+    }
+    Ok(out)
+}
+
+fn dialect(engine: &str) -> &'static dyn Dialect {    match engine {
         "mysql" => &MySqlDialect {},
         "mssql" => &MsSqlDialect {},
         _ => &PostgreSqlDialect {},
