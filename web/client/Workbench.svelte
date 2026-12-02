@@ -43,6 +43,16 @@
     return true;
   }
 
+  export function openConnection(connection) {
+    void open(connection);
+  }
+
+  export function openObject(connection, schema, object) {
+    open(connection);
+    const tab = tabs.find(item => item.id === activeId);
+    if (tab) void inspect(tab, schema, object);
+  }
+
   function startCloudSave(tab) {
     cloudTab = tab;
     cloudAsNew = false;
@@ -97,6 +107,7 @@
       connection: active?.connection
         ? `${active.connection.name} · ${environment(active.connection.environment)}`
         : '',
+      connectionId: active?.connection?.id ?? '',
       canQuery: !!active?.capabilities?.query,
       excel: !!active?.capabilities?.excel,
     });

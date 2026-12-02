@@ -200,3 +200,5 @@ GitHub Release v0.1.9 触发 Actions 构建 GHCR 镜像 `ghcr.io/redgreat/dbwong
 继续接入 dbx 的对象搜索：`/api/connections/metadata` 新增 `search` kind，三种关系库按对象名模糊匹配（PostgreSQL `ILIKE`、MySQL `LIKE`、SQL Server `sys.objects`），最多 200 条并做参数与长度校验。对象树改为跨命名空间搜索，输入即搜、结果列出 `schema.object` 与对象类型，回车或点击直接打开结构预览；原“仅筛选已展开对象”的本地过滤由全局搜索取代。
 
 再接入 dbx 的对象树键盘导航：焦点在对象树内时 ↑/↓ 在可见的命名空间与对象行间移动，→ 展开命名空间，← 收起命名空间或回到父命名空间，回车/空格激活当前行。
+
+再接入 dbx 的命令面板：`Ctrl/Cmd+K` 或 `Ctrl/Cmd+P` 打开，也可从顶栏「更多」进入（命令面板已加入可配置的工具项）。一个输入框同时搜索已授权连接、当前连接的对象（跨命名空间）和个人脚本，↑/↓ 选择、回车跳转、Esc 关闭；选对象会打开其结构预览，选脚本按引擎选连接打开。

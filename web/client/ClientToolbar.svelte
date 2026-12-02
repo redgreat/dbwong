@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import databaseIcon from '../shared/database.svg?inline';
   import { TOOLBAR_ITEMS, PAGE_LABELS, groupKeys, isPageKey, orderGroup, visibleItem } from './toolbar.js';
+  import { quickOpenOpen } from './quickOpen.js';
 
   let {
     username = '', toolbar, onToolbarChange, page = 'workbench', onNavigate,
@@ -108,6 +109,7 @@
     if (key === 'theme') { onToggleTheme?.(); return; }
     if (key === 'account') { accountOpen = !accountOpen; return; }
     if (key === 'logout') { onLogout?.(); return; }
+    if (key === 'quickOpen') { quickOpenOpen.set(true); return; }
     if (key === 'newQuery' && !canQuery) return;
     if ((key === 'importExcel' || key === 'exportExcel') && !excel) return;
     window.dispatchEvent(new CustomEvent(`dbwong-toolbar:${key}`));

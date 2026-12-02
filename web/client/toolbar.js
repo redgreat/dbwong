@@ -2,7 +2,7 @@
 // 右侧次常用操作、独立控件区，以及一个可固定到左侧的“更多”菜单。
 export const TOOLBAR_ITEM_GROUPS = {
   primary: ['newQuery', 'importExcel', 'exportExcel', 'connections', 'scripts'],
-  menu: ['history', 'audit', 'releases'],
+  menu: ['quickOpen', 'history', 'audit', 'releases'],
   right: ['theme', 'account'],
   controls: ['settings', 'logout'],
 };
@@ -14,6 +14,7 @@ export const TOOLBAR_ITEMS = {
   connections: { label: '我的连接', icon: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>' },
   scripts: { label: '我的脚本', icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/>' },
   history: { label: '查询历史', icon: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>' },
+  quickOpen: { label: '命令面板', icon: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>' },
   audit: { label: '审计日志', icon: '<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>' },
   releases: { label: '发布审核', icon: '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>' },
   theme: { label: '界面主题', icon: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2m10-10 2-2"/>' },

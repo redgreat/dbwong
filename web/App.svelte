@@ -10,6 +10,8 @@
   import PersonalConnections from './client/PersonalConnections.svelte';
   import ClientSettings from './client/ClientSettings.svelte';
   import ClientToolbar from './client/ClientToolbar.svelte';
+  import QuickOpen from './client/QuickOpen.svelte';
+  import { quickOpenOpen } from './client/quickOpen.js';
   import Workbench from './client/Workbench.svelte';
   import { api } from './shared/api.js';
   import { menus } from './admin/catalog.js';
@@ -89,8 +91,19 @@
     localStorage.setItem('dbwong-client-sidebar', sidebarOpen ? 'open' : 'closed');
   }
   let workbench = $state();
-  function openScript(connection, script) {
-    if (workbench?.openSavedScript(connection,script)) selectPersonal('workbench');
+  function openScript(connectionId, script) {
+    if (workbench?.openSavedScript(connectionId,script)) selectPersonal('workbench');
+  }
+  function openConnectionFromPalette(connection) {
+    selectPersonal('workbench');
+    workbench?.openConnection?.(connection);
+  }
+  function openObjectFromPalette(connection, schema, object) {
+    selectPersonal('workbench');
+    workbench?.openObject?.(connection, schema, object);
+  }
+  function openScriptFromPalette(connectionId, script) {
+    openScript(connectionId, script);
   }
   function selectPersonal(key) {
     personalView = key;
@@ -123,9 +136,19 @@
     dark = localStorage.getItem('dbwong-theme') === 'dark';
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     syncView();
+    const shortcut = (event) => {
+      if ((event.ctrlKey || event.metaKey) && ['p', 'k'].includes(event.key.toLowerCase())) {
+        event.preventDefault();
+        quickOpenOpen.update(open => !open);
+      }
+    };
+    window.addEventListener('keydown', shortcut);
     refresh()
       .catch(error => { if (error.status !== 401) report(error.message, true); })
       .finally(() => { ready = true; });
+    return () => {
+      window.removeEventListener('keydown', shortcut);
+    };
   });
 </script>
 
@@ -221,6 +244,11 @@
 {/if}
 
 <Toast {notices} />
+
+{#if data}
+  <QuickOpen connections={data.connections} activeConnectionId={$clientSurface.connectionId}
+    onOpenConnection={openConnectionFromPalette} onOpenObject={openObjectFromPalette} onOpenScript={openScriptFromPalette} />
+{/if}
 
 {#if modal?.action === 'change_password'}
   <PasswordDialog onClose={close} />
