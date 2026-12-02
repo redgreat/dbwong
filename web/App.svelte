@@ -17,6 +17,7 @@
   import { api } from './shared/api.js';
   import { menus } from './admin/catalog.js';
   import { loadToolbar, saveToolbar } from './client/toolbar.js';
+  import { applyAppearance, loadAppearance, saveAppearance } from './shared/theme.js';
   import { clientSurface } from './client/clientBus.js';
   import databaseIcon from './shared/database.svg?inline';
   import './client/client-shell.css';
@@ -71,6 +72,8 @@
     if (admin && !profile.admin) { location.replace('/'); return; }
     adoptToolbar(profile.name);
     username = profile.name;
+    appearance = loadAppearance(username);
+    applyAppearance(dark, appearance);
     const result = await api(admin ? '/api/admin' : '/api/connections');
     data = admin ? result : {connections: result};
   }
@@ -124,10 +127,23 @@
     if (admin && Object.hasOwn(menus,key)) view = key;
     if (!admin && ['workbench','connections','scripts','audit','releases','settings','agent'].includes(key)) personalView = key;
   }
+  let appearance = $state(loadAppearance(''));
+  function applyTheme() {
+    applyAppearance(dark, appearance);
+    localStorage.setItem('dbwong-theme', dark ? 'dark' : 'light');
+    saveAppearance(username, appearance);
+  }
   function toggleTheme() {
     dark = !dark;
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    localStorage.setItem('dbwong-theme', document.documentElement.dataset.theme);
+    applyTheme();
+  }
+  function changeAccent(accent) {
+    appearance = { ...appearance, accent };
+    applyTheme();
+  }
+  function changeDensity(event) {
+    appearance = { ...appearance, density: event.currentTarget.value };
+    applyTheme();
   }
   async function login(event) {
     event.preventDefault();
@@ -166,7 +182,7 @@
 
   onMount(() => {
     dark = localStorage.getItem('dbwong-theme') === 'dark';
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    applyAppearance(dark, loadAppearance(username));
     syncView();
     const shortcut = (event) => {
       if ((event.ctrlKey || event.metaKey) && ['p', 'k'].includes(event.key.toLowerCase())) {
@@ -267,7 +283,8 @@
           {:else if personalView === 'releases'}
             <ReleasesPage {report} />
           {:else if personalView === 'settings'}
-            <ClientSettings {dark} {toggleTheme} {sidebarOpen} {toggleSidebar} {toolbar} onToolbarChange={updateToolbar} />
+            <ClientSettings {dark} {toggleTheme} {sidebarOpen} {toggleSidebar} {toolbar} onToolbarChange={updateToolbar}
+              accent={appearance.accent} density={appearance.density} onAccent={changeAccent} onDensity={changeDensity} />
           {:else if personalView === 'agent'}
             <Agent username={username} />
           {/if}

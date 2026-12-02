@@ -1,10 +1,11 @@
 <script>
   import { onMount } from 'svelte';
   import { basicSetup } from 'codemirror';
-  import { EditorState } from '@codemirror/state';
-  import { EditorView, keymap } from '@codemirror/view';
+  import { EditorState, RangeSetBuilder } from '@codemirror/state';
+  import { EditorView, keymap, Decoration, ViewPlugin } from '@codemirror/view';
   import { sql, PostgreSQL, MySQL, MSSQL } from '@codemirror/lang-sql';
   import { gotoLine, openSearchPanel } from '@codemirror/search';
+  import { autocompletion, completionKeymap, startCompletion } from '@codemirror/autocomplete';
   import { format } from 'sql-formatter';
   import { downloadSql } from '../sqlFile.js';
   import Modal from '../../shared/components/Modal.svelte';
@@ -94,6 +95,88 @@
   }
   const dialects = { postgres: PostgreSQL, mysql: MySQL, mssql: MSSQL };
   const formatDialects = { postgres: 'postgresql', mysql: 'mysql', mssql: 'transactsql' };
+
+  // 光标所在 SQL 语句（按分号切分）整行高亮，便于定位当前要执行的片段。
+  function statementRange(state) {
+    const anchor = state.selection.main.head;
+    const text = state.doc.toString();
+    let start = 0;
+    for (let index = 0; index < anchor; index += 1) {
+      if (text[index] === ';') start = index + 1;
+    }
+    let end = text.length;
+    for (let index = anchor; index < text.length; index += 1) {
+      if (text[index] === ';') {
+        end = index + 1;
+        break;
+      }
+    }
+    return { start, end };
+  }
+  function markStatement(view) {
+    const { start, end } = statementRange(view.state);
+    const builder = new RangeSetBuilder();
+    const first = view.state.doc.lineAt(start).number;
+    const last = view.state.doc.lineAt(Math.max(start, end - 1)).number;
+    for (let number = first; number <= last; number += 1) {
+      const line = view.state.doc.line(number);
+      builder.add(line.from, line.from, Decoration.line({ class: 'cm-statement' }));
+    }
+    return builder.finish();
+  }
+  const activeStatement = ViewPlugin.fromClass(
+    class {
+      constructor(view) {
+        this.decorations = markStatement(view);
+      }
+      update(update) {
+        if (update.selectionSet || update.docChanged) this.decorations = markStatement(update.view);
+      }
+    },
+    { decorations: plugin => plugin.decorations },
+  );
+
+  // 编辑器内的常用编辑命令：注释切换与选中文本大小写转换。
+  function toggleComment(view) {
+    const { state } = view;
+    const changes = [];
+    for (const range of state.selection.ranges) {
+      const from = state.doc.lineAt(range.from);
+      const to = state.doc.lineAt(range.to);
+      for (let number = from.number; number <= to.number; number += 1) {
+        const line = state.doc.line(number);
+        const matched = /^(\s*)--\s?/.exec(line.text);
+        if (matched) {
+          changes.push({ from: line.from, to: line.from + matched[0].length, insert: matched[1] });
+        } else {
+          changes.push({ from: line.from, to: line.from, insert: '-- ' });
+        }
+      }
+    }
+    view.dispatch({ changes });
+    return true;
+  }
+  function changeCase(view, upper) {
+    const { state } = view;
+    view.dispatch({
+      changes: state.selection.ranges.map(range => ({
+        from: range.from,
+        to: range.to,
+        insert: state.sliceDoc(range.from, range.to)[upper ? 'toUpperCase' : 'toLowerCase'](),
+      })),
+    });
+    return true;
+  }
+
+  let cursorLabel = $state('1:1');
+  let statsLabel = $state('0 字符 · 0 选中');
+  function updateStatus(state) {
+    const { head } = state.selection.main;
+    const line = state.doc.lineAt(head);
+    cursorLabel = `${line.number}:${head - line.from + 1}`;
+    const selected = state.sliceDoc(state.selection.main.from, state.selection.main.to);
+    statsLabel = `${state.doc.length} 字符 · ${selected.length} 选中`;
+  }
   let host;
   let editor;
   let opening = false;
@@ -143,16 +226,30 @@
         extensions: [
           basicSetup,
           sql({ dialect: dialects[engine], schema: schema ? { [schema]: objects } : undefined }),
-          keymap.of([{ key: 'Mod-Enter', run: () => { runSelection(); return true; } }]),
+          autocompletion(),
+          activeStatement,
+          keymap.of([
+            { key: 'Mod-Enter', run: () => { runSelection(); return true; } },
+            { key: 'Mod-Space', run: startCompletion },
+            { key: 'Mod-/', run: toggleComment },
+            { key: 'Mod-Shift-U', run: view => changeCase(view, true) },
+            { key: 'Mod-Shift-L', run: view => changeCase(view, false) },
+            ...completionKeymap
+          ]),
           EditorView.contentAttributes.of({ 'aria-label': 'SQL 编辑器' }),
           EditorView.updateListener.of(update => {
             if (update.docChanged) onDraft(update.state.doc.toString());
-            if (update.selectionSet || update.docChanged) updateSelection(update.state);
+            if (update.selectionSet || update.docChanged) {
+              updateSelection(update.state);
+              updateStatus(update.state);
+            }
           })
         ]
       }),
       parent: host
     });
+    updateSelection(editor.state);
+    updateStatus(editor.state);
     return () => { editor.destroy(); editor = undefined; };
   });
 </script>
@@ -171,6 +268,11 @@
   <label class="secondary sql-file">打开 SQL 文件<input type="file" accept=".sql,text/plain" onchange={openFile}></label>
 </div>
 <div class="sql-editor" bind:this={host}></div>
+<div class="editor-status" aria-live="polite">
+  <span>行 {cursorLabel}</span>
+  <span>{statsLabel}</span>
+  <span class="editor-dialect">{engine}</span>
+</div>
 
 {#if paramOpen}
   <Modal title="SQL 参数" close={() => { paramOpen = false; }}>

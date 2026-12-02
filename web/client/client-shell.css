@@ -16,7 +16,7 @@
 .toolbar-mark{width:20px;height:20px;flex:none;margin-inline-end:2px}
 .toolbar-item{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;min-width:28px;padding:0 6px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--ink);font:inherit;font-size:12px;white-space:nowrap}
 .toolbar-item:hover{background:var(--soft)}
-.toolbar-item[aria-current=page]{background:var(--soft);border-color:var(--line)}
+.toolbar-item[aria-current=page]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
 .toolbar-item svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .toolbar-item--text{gap:6px;padding:0 8px}
 .toolbar-item--text span{font-size:12px;white-space:nowrap}
