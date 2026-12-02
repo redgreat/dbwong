@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { api } from '../../shared/api.js';
   import { loadVisibleNamespaces, saveVisibleNamespaces } from '../visibleNamespaces.js';
-  import { loadExpandedNamespaces, saveExpandedNamespaces } from '../treeExpansion.js';
+  import { loadExpandedNamespaces, saveExpandedNamespaces, loadCollapsedGroups, saveCollapsedGroups } from '../treeExpansion.js';
 
   let { connection, onObject, onQuery, onCopy, activeObject, canBrowse } = $props();
   let schemas = $state(null);
@@ -12,6 +12,14 @@
   let objectMenu = $state(null);
   let filterOpen = $state(false);
   let visible = $state(loadVisibleNamespaces(connection.id));
+  let collapsed = $state(new Set(loadCollapsedGroups(connection.id)));
+  function toggleGroup(name) {
+    const next = new Set(collapsed);
+    if (next.has(name)) next.delete(name);
+    else next.add(name);
+    collapsed = next;
+    saveCollapsedGroups(connection.id, [...next]);
+  }
   let hydrated = $state(false);
   let searchTerm = $state('');
   let results = $state([]);
@@ -284,7 +292,10 @@
             {:else if expanded[':' + schema].error}<p role="alert">{expanded[':' + schema].error}</p>
             {:else if !expanded[':' + schema].objects.length}<p>暂无对象</p>{/if}
             {#each groups(expanded[':' + schema].objects) as [group, objects] (group)}
-              <small class="object-kind"><svg class="object-icon" viewBox="0 0 24 24" aria-hidden="true">{@html icons[group === '表' ? 'table' : group === '视图' ? 'view' : 'other']}</svg>{group} · {objects.length}</small>
+              <button type="button" class="object-kind" aria-expanded={!collapsed.has(group)} onclick={() => toggleGroup(group)}>
+                <svg class="object-icon" viewBox="0 0 24 24" aria-hidden="true">{@html icons[group === '表' ? 'table' : group === '视图' ? 'view' : 'other']}</svg>{group} · {objects.length}{collapsed.has(group) ? ' ▸' : ' ▾'}
+              </button>
+              {#if !collapsed.has(group)}
               {#each objects as [object, kind] (object)}
                 <div class="object-row">
                   <button class="secondary" data-row-key={'object:' + schema + '.' + object} title={kind}
@@ -302,6 +313,7 @@
                   </div>
                 {/if}
               {/each}
+              {/if}
             {/each}
           </div>
         {/if}

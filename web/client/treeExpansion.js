@@ -18,3 +18,22 @@ export function saveExpandedNamespaces(connectionId, schemas) {
     localStorage.setItem(storageKey(connectionId), JSON.stringify([...new Set(schemas)].sort()));
   } catch {}
 }
+
+const groupsKey = (connectionId) => `dbwong-tree-groups:${connectionId}`;
+
+export function loadCollapsedGroups(connectionId) {
+  if (!connectionId) return [];
+  try {
+    const value = JSON.parse(localStorage.getItem(groupsKey(connectionId)) ?? '[]');
+    return Array.isArray(value) ? [...new Set(value.filter((item) => typeof item === 'string'))] : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCollapsedGroups(connectionId, groups) {
+  if (!connectionId) return;
+  try {
+    localStorage.setItem(groupsKey(connectionId), JSON.stringify([...new Set(groups)].sort()));
+  } catch {}
+}

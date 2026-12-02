@@ -66,7 +66,8 @@
 .connection-node .favorite { padding-inline:6px; }
 .connection-tree .object-tree { margin-inline-start:9px; padding-inline-start:8px; border-inline-start:1px solid var(--line); }
 
-.object-kind { color:var(--muted); padding-inline:4px; display:flex; align-items:center; gap:4px; }
+.object-kind { color:var(--muted); padding:3px 4px; border:0; background:transparent; font:inherit; text-align:left; cursor:pointer; display:flex; align-items:center; gap:4px; border-radius:5px; }
+.object-kind:hover { background:var(--soft); }
 .object-icon{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;vertical-align:-1px}
 .object-kind .object-icon{opacity:.8}
 .object-search { position:relative; }
