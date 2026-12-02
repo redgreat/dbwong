@@ -41,6 +41,28 @@ const sortKey = (username) => `dbwong-grid-sort:${username}`;
 const tableColumnsKey = (username, table) =>
   `dbwong-table-columns:${username}:${table.connection}:${table.schema}.${table.object}`;
 
+const resultFilterKey = (username) => `dbwong-grid-filters:${username}`;
+
+export function loadResultFilters(username) {
+  if (!username) return { search: '', filters: {} };
+  try {
+    const value = JSON.parse(localStorage.getItem(resultFilterKey(username)) ?? 'null');
+    return {
+      search: typeof value?.search === 'string' ? value.search : '',
+      filters: value?.filters && typeof value.filters === 'object' ? value.filters : {},
+    };
+  } catch {
+    return { search: '', filters: {} };
+  }
+}
+
+export function saveResultFilters(username, value) {
+  if (!username) return;
+  try {
+    localStorage.setItem(resultFilterKey(username), JSON.stringify(value));
+  } catch {}
+}
+
 export function loadTableColumns(username, table) {
   if (!username || !table?.connection) return [];
   try {

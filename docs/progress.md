@@ -242,3 +242,5 @@ GitHub Release v0.1.9 触发 Actions 构建 GHCR 镜像 `ghcr.io/redgreat/dbwong
 ### 2026-12-02 发布 v0.1.10 与客户端 0.1.7
 
 GitHub Release v0.1.10 触发 Actions 构建 GHCR 镜像 `ghcr.io/redgreat/dbwong:v0.1.10`；`client-v0.1.7` 构建并通过安装与 WebView2 冒烟后发布 `dbwong-client-windows-x64.msi`（sha256:e821869b…）。本版交付上述客户端外壳、侧栏、对象树、结果区与结构变更增强；服务端接口未变。
+
+继续接入 dbx 的结果与历史细节：结果区的全局搜索与按列筛选按账号记忆（`dbwong-grid-filters:<账号>`）；查询历史支持按执行模式筛选并复制单条 SQL；表数据加载显示加载态。

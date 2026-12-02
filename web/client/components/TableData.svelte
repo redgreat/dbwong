@@ -111,6 +111,7 @@
     </div>
   </div>
   {#if message}<p role="alert">{message}</p>{/if}
+  {#if busy}<p role="status">正在加载…</p>{/if}
   {#if page}
     <div class="row-actions">
       <label>筛选字段<select bind:value={filterColumn}><option value="">全部</option>{#each page.columns as [name]}<option value={name}>{name}</option>{/each}</select></label>

@@ -1,19 +1,26 @@
 <script>
-  import { loadColumnSort, loadColumnWidths, loadFreezeFirstColumn, loadHiddenColumns, loadTypeColors, saveColumnSort, saveColumnWidths, saveFreezeFirstColumn, saveHiddenColumns, saveTypeColors } from '../gridDensity.js';
+  import { loadColumnSort, loadColumnWidths, loadFreezeFirstColumn, loadHiddenColumns, loadResultFilters, loadTypeColors, saveColumnSort, saveColumnWidths, saveFreezeFirstColumn, saveHiddenColumns, saveResultFilters, saveTypeColors } from '../gridDensity.js';
   import Modal from '../../shared/components/Modal.svelte';
 
   let { result, density = 'standard', username = '' } = $props();
+  const storedFilters = loadResultFilters(username);
   let copied = $state(false);
   let copiedColumns = $state(false);
-  let search = $state('');
+  let search = $state(storedFilters.search);
   let sortColumn = $state(-1);
   let ascending = $state(true);
   let hidden = $state(new Set(loadHiddenColumns(username)));
-  let filters = $state({});
+  let filters = $state(storedFilters.filters);
   let widths = $state(loadColumnWidths(username));
   let freeze = $state(loadFreezeFirstColumn(username));
   let typeColors = $state(loadTypeColors(username));
   let cellDetail = $state(null);
+  // 搜索词与按列筛选按账号记忆，换结果后保持。
+  $effect(() => {
+    void search;
+    void filters;
+    saveResultFilters(username, { search, filters });
+  });
   function toggleFreeze(event) {
     freeze = event.currentTarget.checked;
     saveFreezeFirstColumn(username, freeze);
@@ -85,8 +92,8 @@
       if (term && !columns.some(({index}) => String(row[index] ?? 'NULL').toLowerCase().includes(term))) {
         return false;
       }
-      return columns.every(({index}) => {
-        const filter = (filters[index] ?? '').trim().toLowerCase();
+      return columns.every(({name, index}) => {
+        const filter = (filters[name] ?? '').trim().toLowerCase();
         return !filter || String(row[index] ?? 'NULL').toLowerCase().includes(filter);
       });
     });
@@ -154,10 +161,10 @@
         {/each}
       </details>
       <details class="result-column-filters"><summary>按列筛选</summary>
-        {#each columns as {name,index} (index)}
+        {#each columns as {name,index} (name)}
           <input aria-label={'筛选列 ' + (name || ('列 ' + (index + 1)))} placeholder={name || '列 ' + (index + 1)}
-            value={filters[index] ?? ''}
-            oninput={(event) => { filters = { ...filters, [index]: event.currentTarget.value }; copied = false; }}>
+            value={filters[name] ?? ''}
+            oninput={(event) => { filters = { ...filters, [name]: event.currentTarget.value }; copied = false; }}>
         {/each}
       </details>
       {#if search || hidden.size || sortColumn >= 0 || Object.keys(filters).length}

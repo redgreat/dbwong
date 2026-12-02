@@ -9,9 +9,12 @@
   let error = $state('');
   let search = $state('');
   let status = $state('');
+  let mode = $state('');
   let currentOnly = $state(false);
+  let copiedId = $state(null);
   const visible = $derived(entries.filter(entry =>
     (!currentOnly || entry.connection === connection) && (!status || entry.status === status) &&
+    (!mode || entry.mode === mode) &&
     [entry.sql,entry.name ?? entry.connection].some(value => String(value).toLowerCase().includes(search.trim().toLowerCase()))
   ));
   const labels = {cancelled:'已取消',pending:'待核查',ok:'成功',failed:'失败',timeout:'超时',denied:'已拒绝',cancel_unconfirmed:'取消待确认'};
@@ -21,6 +24,15 @@
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (ch) => (
     {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]
   ));
+
+  async function copySql(entry) {
+    try {
+      await navigator.clipboard.writeText(entry.sql);
+      copiedId = entry.id;
+    } catch {
+      copiedId = null;
+    }
+  }
 
   // 仅用于当前已加载记录的关键字高亮，文本先转义再插入 mark。
   function highlight(text, term) {
@@ -55,6 +67,9 @@
     <select aria-label="按状态筛选历史" bind:value={status}>
       <option value="">全部状态</option>{#each Object.entries(labels) as [key,label]}<option value={key}>{label}</option>{/each}
     </select>
+    <select aria-label="按模式筛选历史" bind:value={mode}>
+      <option value="">全部模式</option>{#each Object.entries(modeLabels) as [key,label]}<option value={key}>{label}</option>{/each}
+    </select>
     {#if connection}<label class="history-toggle"><input type="checkbox" bind:checked={currentOnly}>仅当前连接</label>{/if}
   </div>
   {#if entries.length && !visible.length}<p>已加载记录中没有匹配结果</p>{/if}
@@ -64,7 +79,8 @@
         <tr><td>{new Date(entry.created_at).toLocaleString()}</td><td>{entry.name ?? entry.connection}</td>
           <td><span class="history-mode mode-{entry.mode}">{modeLabel(entry.mode)}</span></td>
           <td>{labels[entry.status] ?? entry.status}</td><td class="history-sql">{@html highlight(entry.sql, search)}</td>
-          <td><button class="secondary" onclick={() => onSelect(entry)}>打开为新标签</button></td></tr>
+          <td><button class="secondary" onclick={() => onSelect(entry)}>打开为新标签</button>
+            <button class="secondary" type="button" onclick={() => void copySql(entry)}>{copiedId === entry.id ? '已复制' : '复制 SQL'}</button></td></tr>
       {/each}</tbody>
     </table>
   </div>
