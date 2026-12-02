@@ -1,9 +1,10 @@
 <script>
-  import { loadColumnWidths, loadFreezeFirstColumn, loadHiddenColumns, loadTypeColors, saveColumnWidths, saveFreezeFirstColumn, saveHiddenColumns, saveTypeColors } from '../gridDensity.js';
+  import { loadColumnSort, loadColumnWidths, loadFreezeFirstColumn, loadHiddenColumns, loadTypeColors, saveColumnSort, saveColumnWidths, saveFreezeFirstColumn, saveHiddenColumns, saveTypeColors } from '../gridDensity.js';
   import Modal from '../../shared/components/Modal.svelte';
 
   let { result, density = 'standard', username = '' } = $props();
   let copied = $state(false);
+  let copiedColumns = $state(false);
   let search = $state('');
   let sortColumn = $state(-1);
   let ascending = $state(true);
@@ -90,14 +91,34 @@
   function sort(index) {
     ascending = sortColumn === index ? !ascending : true;
     sortColumn = index;
+    saveColumnSort(username, { column: result.columns[index], ascending });
     copied = false;
   }
+  // 换结果时恢复该账号上次记住的排序列。
+  $effect(() => {
+    const columns = result?.columns ?? [];
+    void username;
+    const saved = loadColumnSort(username);
+    if (saved && columns.includes(saved.column)) {
+      sortColumn = columns.indexOf(saved.column);
+      ascending = saved.ascending;
+    }
+  });
   function resetView() {
     hidden = new Set();
     saveHiddenColumns(username, []);
     sortColumn = -1;
+    saveColumnSort(username, null);
     search = '';
     copied = false;
+  }
+  async function copyColumns() {
+    try {
+      await navigator.clipboard.writeText(columns.map(({name}) => name).join('\t'));
+      copiedColumns = true;
+    } catch {
+      copiedColumns = false;
+    }
   }
   async function copy() {
     const escape = value => String(value ?? 'NULL').replaceAll('\t', ' ').replaceAll('\r', ' ').replaceAll('\n', ' ');
@@ -129,6 +150,7 @@
       <label class="result-freeze"><input type="checkbox" checked={typeColors} onchange={toggleTypeColors}>类型配色</label>
       <button class="secondary" type="button" onclick={resetWidths}>重置列宽</button>
       <button class="secondary" onclick={copy}>{copied ? '已复制' : '复制当前结果'}</button>
+      <button class="secondary" type="button" onclick={copyColumns}>{copiedColumns ? '已复制' : '复制列名'}</button>
     </div>{/if}
   </div>
   {#if result.columns.length}
@@ -145,6 +167,9 @@
             class={row[index] === null ? 'type-null' : typeKind(result.types?.[index])}
             title="双击查看完整内容" ondblclick={() => { cellDetail = { value: row[index] }; }}>{row[index] ?? 'NULL'}</td>{/each}</tr>{/each}</tbody>
       </table>
+    {#if !result.rows.length && result.affected === null}
+      <p class="result-empty">查询成功，返回 0 行。</p>
+    {/if}
     </div>
   {/if}
 {/if}

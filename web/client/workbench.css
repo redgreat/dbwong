@@ -51,6 +51,7 @@
 :root[data-theme=dark] .table-scroll table.type-colors td.type-boolean{color:#fdba74}
 :root[data-theme=dark] .table-scroll table.type-colors td.type-binary{color:#fca5a5}
 .cell-detail{white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto;background:var(--page);border:1px solid var(--line);border-radius:8px;padding:12px;margin:0}
+.result-empty{color:var(--muted);padding:12px;text-align:center;margin:0}
 
 /* Workbench surfaces use split panes and compact controls. */
 .client-shell .workbench { gap:0; grid-template-columns:minmax(180px,252px) minmax(0,1fr); }

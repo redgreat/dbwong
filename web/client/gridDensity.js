@@ -36,6 +36,25 @@ export const GRID_PAGE_SIZES = [
 
 const typeColorKey = (username) => `dbwong-grid-type-colors:${username}`;
 
+const sortKey = (username) => `dbwong-grid-sort:${username}`;
+
+export function loadColumnSort(username) {
+  if (!username) return null;
+  try {
+    const value = JSON.parse(localStorage.getItem(sortKey(username)) ?? 'null');
+    return value && typeof value.column === 'string' && typeof value.ascending === 'boolean' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveColumnSort(username, value) {
+  if (!username) return;
+  try {
+    localStorage.setItem(sortKey(username), JSON.stringify(value));
+  } catch {}
+}
+
 export function loadTypeColors(username) {
   if (!username) return false;
   try {
