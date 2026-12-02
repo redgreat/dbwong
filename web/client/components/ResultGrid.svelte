@@ -1,5 +1,6 @@
 <script>
-  import { loadColumnWidths, loadFreezeFirstColumn, loadHiddenColumns, saveColumnWidths, saveFreezeFirstColumn, saveHiddenColumns } from '../gridDensity.js';
+  import { loadColumnWidths, loadFreezeFirstColumn, loadHiddenColumns, loadTypeColors, saveColumnWidths, saveFreezeFirstColumn, saveHiddenColumns, saveTypeColors } from '../gridDensity.js';
+  import Modal from '../../shared/components/Modal.svelte';
 
   let { result, density = 'standard', username = '' } = $props();
   let copied = $state(false);
@@ -9,10 +10,33 @@
   let hidden = $state(new Set(loadHiddenColumns(username)));
   let widths = $state(loadColumnWidths(username));
   let freeze = $state(loadFreezeFirstColumn(username));
+  let typeColors = $state(loadTypeColors(username));
+  let cellDetail = $state(null);
   function toggleFreeze(event) {
     freeze = event.currentTarget.checked;
     saveFreezeFirstColumn(username, freeze);
   }
+  function toggleTypeColors(event) {
+    typeColors = event.currentTarget.checked;
+    saveTypeColors(username, typeColors);
+  }
+  // 仅用于配色，按列的数据类型归为数值/文本/时间/布尔/二进制。
+  const typeKind = (type) => {
+    const base = String(type ?? '').toLowerCase();
+    if (/(int|serial|decimal|numeric|float|double|real|money|number)/.test(base)) return 'type-numeric';
+    if (/(date|time|timestamp)/.test(base)) return 'type-temporal';
+    if (/(bool|bit\b)/.test(base)) return 'type-boolean';
+    if (/(bytea|blob|binary|varbinary|image)/.test(base)) return 'type-binary';
+    return 'type-string';
+  };
+  const formatCell = (value) => {
+    const text = value ?? '';
+    try {
+      return JSON.stringify(JSON.parse(text), null, 2);
+    } catch {
+      return text;
+    }
+  };
   let resize = $state(null);
   const columns = $derived((result?.columns ?? []).flatMap((name,index) => hidden.has(name) ? [] : [{name,index}]));
   const columnStyle = (index) => {
@@ -102,6 +126,7 @@
         <button class="secondary" onclick={resetView}>重置视图</button>
       {/if}
       <label class="result-freeze"><input type="checkbox" checked={freeze} onchange={toggleFreeze}>冻结首列</label>
+      <label class="result-freeze"><input type="checkbox" checked={typeColors} onchange={toggleTypeColors}>类型配色</label>
       <button class="secondary" type="button" onclick={resetWidths}>重置列宽</button>
       <button class="secondary" onclick={copy}>{copied ? '已复制' : '复制当前结果'}</button>
     </div>{/if}
@@ -109,15 +134,28 @@
   {#if result.columns.length}
     {#if search.trim()}<p>显示 {visible.length} / {result.rows.length} 行预览</p>{/if}
     <div class="table-scroll">
-      <table aria-label="查询结果" class:grid-compact={density === 'compact'} class:grid-freeze-first={freeze}>
+      <table aria-label="查询结果" class:grid-compact={density === 'compact'} class:grid-freeze-first={freeze} class:type-colors={typeColors}>
         <thead><tr><th class="result-rownum" scope="col" aria-label="行号">#</th>{#each columns as {name:heading,index} (index)}<th scope="col" title={result.types?.[index]} style={columnStyle(index)}
             aria-sort={index === sortColumn ? (ascending ? 'ascending' : 'descending') : undefined}>
           <button class="secondary result-sort" onclick={() => sort(index)}>{heading}{index === sortColumn ? (ascending ? ' ↑' : ' ↓') : ''}</button>
           <span class="result-resizer" role="separator" aria-orientation="vertical" title="拖拽调整列宽"
             class:active={resize === index} onmousedown={(event) => startResize(event, index)}></span>
         </th>{/each}</tr></thead>
-        <tbody>{#each visible as row, rowIndex}<tr><td class="result-rownum">{rowIndex + 1}</td>{#each columns as {index} (index)}<td>{row[index] ?? 'NULL'}</td>{/each}</tr>{/each}</tbody>
+        <tbody>{#each visible as row, rowIndex}<tr><td class="result-rownum">{rowIndex + 1}</td>{#each columns as {index} (index)}<td
+            class={row[index] === null ? 'type-null' : typeKind(result.types?.[index])}
+            title="双击查看完整内容" ondblclick={() => { cellDetail = { value: row[index] }; }}>{row[index] ?? 'NULL'}</td>{/each}</tr>{/each}</tbody>
       </table>
     </div>
   {/if}
+{/if}
+
+{#if cellDetail}
+  <Modal title="单元格内容" wide close={() => { cellDetail = null; }}>
+    <pre class="cell-detail">{formatCell(cellDetail.value)}</pre>
+    <div class="row-actions">
+      <button class="secondary" type="button"
+        onclick={() => { void navigator.clipboard.writeText(formatCell(cellDetail.value)); }}>复制</button>
+      <button class="secondary" type="button" onclick={() => { cellDetail = null; }}>关闭</button>
+    </div>
+  </Modal>
 {/if}

@@ -34,6 +34,24 @@ export const GRID_PAGE_SIZES = [
   { value: 100, label: '100 行/页' },
 ];
 
+const typeColorKey = (username) => `dbwong-grid-type-colors:${username}`;
+
+export function loadTypeColors(username) {
+  if (!username) return false;
+  try {
+    return localStorage.getItem(typeColorKey(username)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveTypeColors(username, value) {
+  if (!username) return;
+  try {
+    localStorage.setItem(typeColorKey(username), value ? '1' : '0');
+  } catch {}
+}
+
 export function loadPageSize(username) {
   if (!username) return 50;
   try {
