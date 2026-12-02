@@ -145,6 +145,41 @@ fn safe_select(query: &SqlQuery) -> bool {
             .is_none_or(|with| with.cte_tables.iter().all(|cte| safe_select(&cte.query)))
 }
 
+// 生成执行事件的审计摘要：影响/返回行数与耗时，或脚本失败位置。
+fn row_summary(count: u64, affected: bool, elapsed_ms: Option<i64>) -> String {
+    let mut text = format!("{} {count} 行", if affected { "影响" } else { "返回" });
+    if let Some(ms) = elapsed_ms {
+        text.push_str(&format!(" · {ms} ms"));
+    }
+    text
+}
+
+fn script_summary(value: &Value) -> Option<String> {
+    if !value["failed_at"].is_null() {
+        return Some(format!(
+            "第 {} 条语句失败（第 {} 行）",
+            value["failed_at"].as_u64().unwrap_or(0),
+            value["failed_line"].as_u64().unwrap_or(0)
+        ));
+    }
+    let total: u64 = value["results"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| {
+                    item["rows"]
+                        .as_array()
+                        .map(|rows| rows.len() as u64)
+                        .or(item["affected"].as_i64().map(|count| count.max(0) as u64))
+                        .unwrap_or(0)
+                })
+                .sum()
+        })
+        .unwrap_or(0);
+    Some(row_summary(total, false, None))
+}
+
 pub async fn read(
     State(app): State<App>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -441,9 +476,13 @@ async fn execute_mode(
             Ok(_) => "query.failed",
             Err(_) => "query.timeout",
         };
+        let summary = match &action {
+            Ok(Ok(value)) => script_summary(value),
+            _ => None,
+        };
         db.execute(
-            "INSERT INTO admin_events(actor_id,action,subject,connection_id) VALUES($1,$2,$3,$4)",
-            &[&actor, &status, &start, &connection],
+            "INSERT INTO admin_events(actor_id,action,subject,connection_id,summary) VALUES($1,$2,$3,$4,$5)",
+            &[&actor, &status, &start, &connection, &summary],
         )
         .await?;
         return match action {
@@ -534,9 +573,17 @@ async fn execute_mode(
         (false, Ok(Err(Failed))) => "query.failed",
         (false, Err(_)) => "query.timeout",
     };
+    let summary = match &result {
+        Ok(Ok((_columns, _types, rows, _truncated, affected))) => Some(row_summary(
+            affected.unwrap_or(rows.len() as u64),
+            affected.is_some(),
+            Some(began.elapsed().as_millis() as i64),
+        )),
+        _ => None,
+    };
     db.execute(
-        "INSERT INTO admin_events(actor_id,action,subject,connection_id) VALUES($1,$2,$3,$4)",
-        &[&actor, &action, &start, &connection],
+        "INSERT INTO admin_events(actor_id,action,subject,connection_id,summary) VALUES($1,$2,$3,$4,$5)",
+        &[&actor, &action, &start, &connection, &summary],
     )
     .await?;
     if tool == Some("read_query") {

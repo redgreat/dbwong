@@ -21,6 +21,46 @@
     void filters;
     saveResultFilters(username, { search, filters });
   });
+
+  // 列值去重浏览：基于已加载行统计取值分布，点击即按该列筛选。
+  let valueBrowser = $state(null);
+  let copiedRows = $state(false);
+  let selectingRows = $state(false);
+  let checkedRows = $state(new Set());
+  const distinctValues = $derived.by(() => {
+    if (valueBrowser === null) return [];
+    const counts = new Map();
+    for (const row of result?.rows ?? []) {
+      const raw = row[valueBrowser.index];
+      const key = raw === null || raw === undefined ? 'NULL' : String(raw);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .map(([value, count]) => ({ value, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 50);
+  });
+  function toggleValueBrowser(index) {
+    valueBrowser = valueBrowser?.index === index ? null : { index, name: result.columns[index] };
+  }
+  function toggleRow(rowIndex) {
+    const next = new Set(checkedRows);
+    if (next.has(rowIndex)) next.delete(rowIndex);
+    else next.add(rowIndex);
+    checkedRows = next;
+  }
+  async function copySelectedRows() {
+    const header = columns.map(({name}) => String(name)).join('\t');
+    const body = [...checkedRows]
+      .sort((a, b) => a - b)
+      .map((i) => columns.map(({index}) => String(visible[i][index] ?? '')).join('\t'));
+    try {
+      await navigator.clipboard.writeText(header + '\n' + body.join('\n'));
+      copiedRows = true;
+    } catch {
+      copiedRows = false;
+    }
+  }
   function toggleFreeze(event) {
     freeze = event.currentTarget.checked;
     saveFreezeFirstColumn(username, freeze);
@@ -138,8 +178,7 @@
     }
   }
   // 仅导出当前视图（应用了筛选与排序后的可见行），带 BOM 便于 Excel 打开。
-  function exportCsv() {
-    const escape = (value) => {
+  function exportCsv() {    const escape = (value) => {
       const text = value === null || value === undefined ? '' : String(value);
       return /[",\n\r]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
     };
@@ -183,6 +222,10 @@
             oninput={(event) => { filters = { ...filters, [name]: event.currentTarget.value }; copied = false; }}>
         {/each}
       </details>
+      <label class="result-freeze">选择行（{checkedRows.size}）<input type="checkbox" checked={selectingRows}
+        onchange={(event) => { selectingRows = event.currentTarget.checked; if (!selectingRows) checkedRows = new Set(); }}></label>
+      <button class="secondary" type="button" disabled={!checkedRows.size}
+        onclick={() => { void copySelectedRows(); }}>{copiedRows ? '已复制' : '复制选中行'}</button>
       {#if search || hidden.size || sortColumn >= 0 || Object.keys(filters).length}
         <button class="secondary" onclick={resetView}>重置视图</button>
       {/if}
@@ -201,12 +244,39 @@
         <thead><tr><th class="result-rownum" scope="col" aria-label="行号">#</th>{#each columns as {name:heading,index} (index)}<th scope="col" title={result.types?.[index]} style={columnStyle(index)}
             aria-sort={index === sortColumn ? (ascending ? 'ascending' : 'descending') : undefined}>
           <button class="secondary result-sort" onclick={() => sort(index)}>{heading}{index === sortColumn ? (ascending ? ' ↑' : ' ↓') : ''}</button>
+          <button class="secondary result-values" title="查看该列取值分布" aria-label={'查看列 ' + heading + ' 取值分布'}
+            aria-expanded={valueBrowser?.index === index} onclick={() => toggleValueBrowser(index)}>≡</button>
           <span class="result-resizer" role="separator" aria-orientation="vertical" title="拖拽调整列宽"
             class:active={resize === index} onmousedown={(event) => startResize(event, index)}></span>
+          {#if valueBrowser?.index === index}
+            <div class="value-popover">
+              {#each distinctValues as item (item.value)}
+                <button type="button" title={'按 ' + item.value + ' 筛选'} onclick={() => { filters = { ...filters, [heading]: item.value }; valueBrowser = null; }}>
+                  <span>{item.value}</span><small>{item.count}</small>
+                </button>
+              {/each}
+              {#if !distinctValues.length}<p>无可用值</p>{/if}
+            </div>
+          {/if}
         </th>{/each}</tr></thead>
-        <tbody>{#each visible as row, rowIndex}<tr><td class="result-rownum">{rowIndex + 1}</td>{#each columns as {index} (index)}<td
-            class={row[index] === null ? 'type-null' : typeKind(result.types?.[index])}
-            title="双击查看完整内容" ondblclick={() => { cellDetail = { value: row[index] }; }}>{row[index] ?? 'NULL'}</td>{/each}</tr>{/each}</tbody>
+        <tbody>
+          {#each visible as row, rowIndex}
+            <tr class:row-selected={selectingRows && checkedRows.has(rowIndex)}>
+              <td class="result-rownum">
+                {#if selectingRows}
+                  {@const rowNumber = rowIndex + 1}
+                  <input type="checkbox" aria-label="选择第 {rowNumber} 行" checked={checkedRows.has(rowIndex)}
+                    onchange={() => toggleRow(rowIndex)}>
+                {:else}{rowIndex + 1}{/if}
+              </td>
+              {#each columns as {index} (index)}
+                <td
+                  class={row[index] === null ? 'type-null' : typeKind(result.types?.[index])}
+                  title="双击查看完整内容" ondblclick={() => { cellDetail = { value: row[index] }; }}>{row[index] ?? 'NULL'}</td>
+              {/each}
+            </tr>
+          {/each}
+        </tbody>
       </table>
     {#if !result.rows.length && result.affected === null}
       <p class="result-empty">查询成功，返回 0 行。</p>

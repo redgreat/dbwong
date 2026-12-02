@@ -71,7 +71,17 @@ dialog label{display:grid;gap:5px;font-weight:500}
 .tab-color-dot.tab-color-orange{background:#ea580c}
 .tab-color-dot.tab-color-purple{background:#9333ea}
 .tab-color-dot.tab-color-red{background:#dc2626}
-.tab-color-dot[aria-pressed=true]{border-color:var(--action);box-shadow:0 0 0 2px var(--soft)}.history-mode.mode-read{color:#166534}
+.tab-color-dot[aria-pressed=true]{border-color:var(--action);box-shadow:0 0 0 2px var(--soft)}
+.result-values{padding:1px 5px;font-size:12px;line-height:1.2}
+.table-scroll th{position:relative}
+.value-popover{position:absolute;top:calc(100% + 4px);left:0;z-index:5;min-width:180px;max-width:260px;max-height:240px;overflow:auto;background:var(--page);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgb(0 0 0 / 18%);padding:4px;display:grid;gap:2px}
+.value-popover button{display:flex;justify-content:space-between;gap:8px;text-align:left;font-size:12px;padding:3px 6px;border:0;background:transparent;color:var(--text);width:100%}
+.value-popover button:hover{background:var(--soft)}
+.value-popover small{color:var(--muted)}
+.value-popover p{margin:0;padding:4px;color:var(--muted);font-size:12px}
+tbody tr.row-selected td{background:var(--soft)}
+.snippet-grid{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.snippet-item{white-space:nowrap}.history-mode.mode-read{color:#166534}
 .history-mode.mode-write{color:#0e7490}
 .history-mode.mode-ddl{color:#7e22ce}
 :root[data-theme=dark] .history-mode.mode-read{color:#86efac}

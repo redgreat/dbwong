@@ -252,3 +252,9 @@ GitHub Release v0.1.10 触发 Actions 构建 GHCR 镜像 `ghcr.io/redgreat/dbwon
 迁移 `migrations/004.sql` 为 `query_histories` 增加 `row_count`、`elapsed_ms`（schema_version=4）。查询执行完成后由服务端回写本次返回/影响行数与耗时，`/api/connections/history` 一并返回，客户端历史列表展示“返回 N 行 · X ms”。发布新版前需在实例上执行 `dbwong migrate`。
 
 同批客户端细节：结果区工具条新增「导出 CSV」（导出当前视图，带 BOM）；标签支持按连接设置颜色分组（`dbwong-tab-colors:<账号>`，右键标签选择），便于区分生产/测试或项目。
+
+### 2026-12-02 审计摘要与结果区取值分析
+
+后端在执行事件（`query.ok` / `query.failed` / 脚本）写入 `admin_events.summary`：单查询为“影响/返回 N 行 · X ms”，脚本为“第 N 条语句失败（第 M 行）”或总行数；管理端审计页已有该列，可直接看到行数与耗时。
+
+同批客户端：结果区列头新增「列值」按钮，按已加载行统计取值分布（去重浏览 + 计数），点击某个值即按该列筛选；结果区支持勾选整行并批量复制为 TSV；SQL 编辑器新增「片段」，提供查询/变更/结构/事务常用模板，`{table}` 自动替换为当前对象名并插入到光标处。

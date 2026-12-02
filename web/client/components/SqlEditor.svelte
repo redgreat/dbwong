@@ -13,6 +13,39 @@
   let paramOpen = $state(false);
   let detected = $state([]);
   let paramValues = $state({});
+  let snippetOpen = $state(false);
+
+  // 常用 SQL 片段：{table} 会替换为当前对象的表名（未选中对象时保留占位符）。
+  const SNIPPET_GROUPS = [
+    {label:'查询',items:[
+      {label:'SELECT 取样 100 行',text:'SELECT *\nFROM {table}\nLIMIT 100;'},
+      {label:'统计行数',text:'SELECT COUNT(*) AS total\nFROM {table};'},
+      {label:'去重取值',text:'SELECT DISTINCT {column}\nFROM {table}\nORDER BY 1\nLIMIT 100;'},
+      {label:'近 7 天数据',text:"-- 近 7 天\nWHERE created_at >= now() - interval '7 days'"},
+      {label:'左连接',text:'SELECT a.*, b.name\nFROM {table} a\nLEFT JOIN other_table b ON b.id = a.other_id\nLIMIT 100;'}
+    ]},
+    {label:'变更',items:[
+      {label:'新增行',text:"INSERT INTO {table} (col1, col2)\nVALUES ('a', 'b');"},
+      {label:'更新行',text:"UPDATE {table}\nSET col1 = 'x'\nWHERE id = 1;"},
+      {label:'删除行',text:'DELETE FROM {table}\nWHERE id = 1;'}
+    ]},
+    {label:'结构',items:[
+      {label:'建表',text:'CREATE TABLE {table} (\n  id integer PRIMARY KEY,\n  name text\n);'},
+      {label:'加字段',text:'ALTER TABLE {table}\n  ADD COLUMN note text;'},
+      {label:'建索引',text:'CREATE INDEX idx_{table}_note ON {table} (note);'}
+    ]},
+    {label:'事务',items:[
+      {label:'开始并提交',text:'BEGIN;\n\nCOMMIT;'},
+      {label:'回滚',text:'ROLLBACK;'}
+    ]}
+  ];
+
+  function insertSnippet(text) {
+    if (!editor) return;
+    const table = Object.keys(objects ?? {})[0];
+    editor.dispatch(editor.state.replaceSelection(table ? text.replaceAll('{table}', table) : text));
+    snippetOpen = false;
+  }
 
   // 识别 $N、:name、@name 与 ? 占位符，用于在浏览器内填值后替换到草稿。
   function parsePlaceholders(sql) {
@@ -132,6 +165,7 @@
   <button class="secondary" type="button" onclick={() => openSearchPanel(editor)}>查找替换</button>
   <button class="secondary" type="button" onclick={() => gotoLine(editor)}>跳转行号</button>
   <button class="secondary" type="button" onclick={openParams}>参数</button>
+  <button class="secondary" type="button" onclick={() => { snippetOpen = true; }}>片段</button>
   <button class="secondary" type="button" onclick={formatDraft}>格式化</button>
   <button class="secondary" type="button" disabled={!draft} onclick={saveDraft}>保存 SQL 文件</button>
   <label class="secondary sql-file">打开 SQL 文件<input type="file" accept=".sql,text/plain" onchange={openFile}></label>
@@ -153,5 +187,18 @@
       <p>未发现 $N、:name、@name 或 ? 占位符。</p>
       <div class="row-actions"><button class="secondary" type="button" onclick={() => { paramOpen = false; }}>关闭</button></div>
     {/if}
+  </Modal>
+{/if}
+
+{#if snippetOpen}
+  <Modal title="SQL 片段" wide close={() => { snippetOpen = false; }}>
+    {#each SNIPPET_GROUPS as group (group.label)}
+      <h3>{group.label}</h3>
+      <div class="snippet-grid">
+        {#each group.items as item (item.label)}
+          <button type="button" class="secondary snippet-item" onclick={() => insertSnippet(item.text)}>{item.label}</button>
+        {/each}
+      </div>
+    {/each}
   </Modal>
 {/if}
