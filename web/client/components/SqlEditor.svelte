@@ -7,8 +7,58 @@
   import { gotoLine, openSearchPanel } from '@codemirror/search';
   import { format } from 'sql-formatter';
   import { downloadSql } from '../sqlFile.js';
+  import Modal from '../../shared/components/Modal.svelte';
 
   let { engine, draft, onDraft, run, explain, script, disabled, schema, objects, report } = $props();
+  let paramOpen = $state(false);
+  let detected = $state([]);
+  let paramValues = $state({});
+
+  // 识别 $N、:name、@name 与 ? 占位符，用于在浏览器内填值后替换到草稿。
+  function parsePlaceholders(sql) {
+    const found = [];
+    const seen = new Set();
+    const pattern = /(?<!:):([A-Za-z_][A-Za-z0-9_]*)|@([A-Za-z_][A-Za-z0-9_]*)|\$(\d+)|\?/g;
+    let match;
+    let ordinal = 0;
+    while ((match = pattern.exec(sql))) {
+      const token = match[0];
+      const key = token === '?' ? `?${ordinal++}` : token;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      found.push({ token, key, kind: token === '?' || match[3] ? 'positional' : 'named' });
+    }
+    return found;
+  }
+
+  function literalOf(value) {
+    const text = String(value).trim();
+    if (/^-?\d+(\.\d+)?$/.test(text)) return text;
+    return "'" + text.replaceAll("'", "''") + "'";
+  }
+
+  function openParams() {
+    detected = parsePlaceholders(editor.state.doc.toString());
+    paramValues = {};
+    paramOpen = true;
+  }
+
+  function applyParams() {
+    let text = editor.state.doc.toString();
+    for (const item of detected) {
+      const value = paramValues[item.key];
+      if (value === undefined || value === '') continue;
+      const literal = literalOf(value);
+      if (item.token === '?') {
+        text = text.replace('?', literal);
+      } else {
+        const escaped = item.token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        text = text.replace(new RegExp(escaped, 'g'), () => literal);
+      }
+    }
+    replace(text);
+    paramOpen = false;
+  }
   const dialects = { postgres: PostgreSQL, mysql: MySQL, mssql: MSSQL };
   const formatDialects = { postgres: 'postgresql', mysql: 'mysql', mssql: 'transactsql' };
   let host;
@@ -81,8 +131,27 @@
   {#if explain}<button class="secondary" type="button" {disabled} onclick={() => runSelection(explain)}>执行计划</button>{/if}
   <button class="secondary" type="button" onclick={() => openSearchPanel(editor)}>查找替换</button>
   <button class="secondary" type="button" onclick={() => gotoLine(editor)}>跳转行号</button>
+  <button class="secondary" type="button" onclick={openParams}>参数</button>
   <button class="secondary" type="button" onclick={formatDraft}>格式化</button>
   <button class="secondary" type="button" disabled={!draft} onclick={saveDraft}>保存 SQL 文件</button>
   <label class="secondary sql-file">打开 SQL 文件<input type="file" accept=".sql,text/plain" onchange={openFile}></label>
 </div>
 <div class="sql-editor" bind:this={host}></div>
+
+{#if paramOpen}
+  <Modal title="SQL 参数" close={() => { paramOpen = false; }}>
+    {#if detected.length}
+      <p class="param-hint">为占位符填值后会替换到当前草稿。</p>
+      {#each detected as item (item.key)}
+        <label>{item.token}<input bind:value={paramValues[item.key]} placeholder="值" maxlength="200"></label>
+      {/each}
+      <div class="row-actions">
+        <button class="secondary" type="button" onclick={() => { paramOpen = false; }}>取消</button>
+        <button onclick={applyParams}>替换并填入草稿</button>
+      </div>
+    {:else}
+      <p>未发现 $N、:name、@name 或 ? 占位符。</p>
+      <div class="row-actions"><button class="secondary" type="button" onclick={() => { paramOpen = false; }}>关闭</button></div>
+    {/if}
+  </Modal>
+{/if}

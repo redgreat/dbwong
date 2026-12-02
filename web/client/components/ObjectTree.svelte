@@ -279,6 +279,7 @@
       {/if}
     </div>
     {#if loading}<p role="status">正在加载对象…</p>{/if}
+    {#if !schemas && !loading && !error}<p class="object-hint">尚未展开对象，点击「展开对象」加载命名空间。</p>{/if}
     {#if error}<p role="alert">{error} <button class="secondary" type="button" disabled={loading} onclick={load}>重试</button></p>{/if}
     {#if schemas?.length === 0}<p>没有可浏览的命名空间。</p>{/if}
     {#if visible && !shown.length}<p>当前筛选未显示任何命名空间。</p>{/if}
@@ -290,7 +291,7 @@
           <div class="tree-children">
             {#if expanded[':' + schema].loading}<p>加载中…</p>
             {:else if expanded[':' + schema].error}<p role="alert">{expanded[':' + schema].error}</p>
-            {:else if !expanded[':' + schema].objects.length}<p>暂无对象</p>{/if}
+            {:else if !expanded[':' + schema].objects.length}<p>该命名空间暂无对象。</p>{/if}
             {#each groups(expanded[':' + schema].objects) as [group, objects] (group)}
               <button type="button" class="object-kind" aria-expanded={!collapsed.has(group)} onclick={() => toggleGroup(group)}>
                 <svg class="object-icon" viewBox="0 0 24 24" aria-hidden="true">{@html icons[group === '表' ? 'table' : group === '视图' ? 'view' : 'other']}</svg>{group} · {objects.length}{collapsed.has(group) ? ' ▸' : ' ▾'}

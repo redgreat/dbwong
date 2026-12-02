@@ -196,7 +196,32 @@
   });
   function toggleFavorite(id) {
     favorites = favorites.includes(id) ? favorites.filter(item => item !== id) : [...favorites,id];
+    persistFavorites();
+  }
+  function persistFavorites() {
     try { localStorage.setItem(favoriteKey, JSON.stringify(favorites)); } catch {}
+  }
+  let multiSelect = $state(false);
+  let selected = $state(new Set());
+  function toggleSelect(id) {
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    selected = next;
+  }
+  function exitMultiSelect() {
+    multiSelect = false;
+    selected = new Set();
+  }
+  function batchFavorite(enable) {
+    favorites = enable
+      ? [...new Set([...favorites, ...selected])]
+      : favorites.filter(id => !selected.has(id));
+    persistFavorites();
+  }
+  function batchOpen() {
+    const rows = connections.filter(row => selected.has(row.id)).slice(0, 5);
+    for (const connection of rows) open(connection, true);
   }
   let sortMode = $state(loadConnectionSort(username));
   function changeSort(event) {
@@ -378,7 +403,21 @@
 <svelte:window onclick={closeTabMenu} />
 <div class="workbench" class:sidebar-hidden={!sidebarOpen && !!active} class:history-visible={!!active?.historyOpen}>
   <section class="workbench-connections" aria-label="连接与对象" hidden={!sidebarOpen && !!active}>
-    <div class="panel-heading"><h2>数据库连接</h2><button class="secondary" disabled={refreshing} onclick={refreshPage}>刷新</button></div>
+    <div class="panel-heading"><h2>数据库连接</h2><div class="row-actions">
+      <button class="secondary" onclick={() => { multiSelect = !multiSelect; selected = new Set(); }}>多选</button>
+      <button class="secondary" disabled={refreshing} onclick={refreshPage}>刷新</button>
+    </div></div>
+    {#if multiSelect}
+      <div class="row-actions connection-batch">
+        <span>已选 {selected.size}/{connections.length}</span>
+        <button class="secondary" type="button" onclick={() => { selected = new Set(connections.map(row => row.id)); }}>全选</button>
+        <button class="secondary" type="button" onclick={() => { selected = new Set(); }}>取消全选</button>
+        <button class="secondary" type="button" disabled={!selected.size} onclick={() => batchFavorite(true)}>收藏选中</button>
+        <button class="secondary" type="button" disabled={!selected.size} onclick={() => batchFavorite(false)}>取消收藏</button>
+        <button class="secondary" type="button" disabled={!selected.size} onclick={batchOpen}>打开选中（最多 5 个）</button>
+        <button class="secondary" type="button" onclick={exitMultiSelect}>退出多选</button>
+      </div>
+    {/if}
     <label>查询<input bind:value={search} placeholder="搜索数据库连接"></label>
     <div class="connection-filters">
       <select aria-label="按引擎筛选连接" bind:value={engineFilter}>
@@ -394,7 +433,10 @@
     <div class="connection-tree">
     {#each connections as connection (connection.id)}
       <div class="connection-node">
-        <button class="secondary connection-item" aria-pressed={active?.connection.id === connection.id} onclick={() => open(connection)}>
+        {#if multiSelect}<input type="checkbox" class="connection-check" aria-label={'选择 ' + connection.name}
+          checked={selected.has(connection.id)} onchange={() => toggleSelect(connection.id)}>{/if}
+        <button class="secondary connection-item" aria-pressed={active?.connection.id === connection.id}
+          onclick={() => { if (multiSelect) toggleSelect(connection.id); else open(connection); }}>
           <span>{connection.name}</span><small>{connection.engine} · <span class="env-badge env-{environmentTone(connection.environment)}">{environment(connection.environment)}</span></small>
         </button>
         <button class="secondary favorite" aria-pressed={favorites.includes(connection.id)}
