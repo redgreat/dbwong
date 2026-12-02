@@ -615,6 +615,95 @@ async fn schema_version(
     Ok(version)
 }
 
+/// 已发布的迁移脚本。版本号与 migrations/NNN.sql 一一对应。
+const MIGRATIONS: &[(i32, &str)] = &[
+    (0, "000.sql"),
+    (1, "001.sql"),
+    (2, "002.sql"),
+    (3, "003.sql"),
+    (4, "004.sql"),
+    (5, "005.sql"),
+    (6, "006.sql"),
+];
+const LATEST_SCHEMA: i32 = 6;
+
+fn migration_sql(version: i32) -> Option<&'static str> {
+    match version {
+        0 => Some(include_str!("../migrations/000.sql")),
+        1 => Some(include_str!("../migrations/001.sql")),
+        2 => Some(include_str!("../migrations/002.sql")),
+        3 => Some(include_str!("../migrations/003.sql")),
+        4 => Some(include_str!("../migrations/004.sql")),
+        5 => Some(include_str!("../migrations/005.sql")),
+        6 => Some(include_str!("../migrations/006.sql")),
+        _ => None,
+    }
+}
+
+/// 逐个应用缺失的迁移：每个迁移一个事务，成功后写入 schema_migrations，失败则保留已完成的版本。
+async fn apply_pending(
+    db: &mut tokio_postgres::Client,
+) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    db.batch_execute(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (
+            version integer PRIMARY KEY,
+            name text NOT NULL,
+            applied_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+    )
+    .await?;
+    loop {
+        let tx = db.transaction().await?;
+        tx.query_one("SELECT pg_advisory_xact_lock(146421776)", &[])
+            .await?;
+        let exists: bool = tx
+            .query_one("SELECT to_regclass('public.app_settings') IS NOT NULL", &[])
+            .await?
+            .get(0);
+        let current = if exists { schema_version(&tx).await? } else { -1 };
+        let next = current + 1;
+        let Some(&(target, name)) = MIGRATIONS.iter().find(|(version, _)| *version == next) else {
+            tx.commit().await?;
+            break;
+        };
+        let sql = migration_sql(target).ok_or("missing migration body")?;
+        tx.batch_execute(sql).await?;
+        tx.execute(
+            "INSERT INTO schema_migrations(version,name) VALUES($1,$2)",
+            &[&target, &name],
+        )
+        .await?;
+        tx.commit().await?;
+    }
+    Ok(())
+}
+
+async fn ensure_initial_admin(
+    db: &tokio_postgres::Client,
+    initial_admin_password: Option<&str>,
+) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    if db
+        .query_one(
+            "SELECT EXISTS(SELECT 1 FROM accounts WHERE admin AND NOT deleted)",
+            &[],
+        )
+        .await?
+        .get::<_, bool>(0)
+    {
+        return Ok(());
+    }
+    let password = initial_admin_password
+        .ok_or("initial_admin_password required for first startup")?;
+    if !admin_password_ok(&password) {
+        return Err("initial admin password requires 8–72 bytes".into());
+    }
+    db.execute(
+        "INSERT INTO accounts(name,password_hash,admin) VALUES('admin',crypt($1,gen_salt('bf',12)),true)",
+        &[&password],
+    )
+    .await?;
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let config = load_config()?;
@@ -635,63 +724,24 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     }
     let command = env::args().nth(1);
     let mut db = pool.get().await?;
-    if command.as_deref() == Some("migrate") {
-        let tx = db.transaction().await?;
-        tx.query_one("SELECT pg_advisory_xact_lock(146421776)", &[])
-            .await?;
-        let exists: bool = tx
-            .query_one("SELECT to_regclass('public.app_settings') IS NOT NULL", &[])
-            .await?
-            .get(0);
-        if !exists {
-            tx.batch_execute(include_str!("../migrations/000.sql"))
-                .await?;
-        }
-        if schema_version(&*tx).await? == 0 {
-            tx.batch_execute(include_str!("../migrations/001.sql"))
-                .await?
-        }
-        if schema_version(&*tx).await? == 1 {
-            tx.batch_execute(include_str!("../migrations/002.sql"))
-                .await?;
-        }
-        if schema_version(&*tx).await? == 2 {
-            tx.batch_execute(include_str!("../migrations/003.sql"))
-                .await?;
-        }
-        if schema_version(&*tx).await? == 3 {
-            tx.batch_execute(include_str!("../migrations/004.sql"))
-                .await?;
-        }
-        if schema_version(&*tx).await? == 4 {
-            tx.batch_execute(include_str!("../migrations/005.sql"))
-                .await?;
-        }
-        if schema_version(&*tx).await? != 5 {
+    let explicit_migrate = command.as_deref() == Some("migrate");
+    // Flyway 风格：启动时按 app_settings.schema_version 顺序补齐未执行的迁移，并逐条记录到 schema_migrations。
+    if explicit_migrate || std::env::var_os("DBW_DISABLE_AUTO_MIGRATE").is_none() {
+        apply_pending(&mut **db).await?;
+    }
+    if explicit_migrate {
+        ensure_initial_admin(&**db, config.initial_admin_password.as_deref()).await?;
+        if schema_version(&**db).await? != LATEST_SCHEMA {
             return Err("unsupported dbwong schema version".into());
         }
-        if !tx
-            .query_one(
-                "SELECT EXISTS(SELECT 1 FROM accounts WHERE admin AND NOT deleted)",
-                &[],
-            )
-            .await?
-            .get::<_, bool>(0)
-        {
-            let pw = config
-                .initial_admin_password
-                .ok_or("initial_admin_password required for first startup")?;
-            if !admin_password_ok(&pw) {
-                return Err("initial admin password requires 8–72 bytes".into());
-            }
-            tx.execute("INSERT INTO accounts(name,password_hash,admin) VALUES('admin',crypt($1,gen_salt('bf',12)),true)",&[&pw]).await?;
-        }
-        tx.commit().await?;
         return Ok(());
     }
-    if schema_version(&**db).await? != 5 {
-        return Err("apply the current schema with dbwong migrate before starting".into());
+    if schema_version(&**db).await? != LATEST_SCHEMA {
+        return Err(
+            "database schema does not match this binary; upgrade dbwong before starting".into(),
+        );
     }
+    ensure_initial_admin(&**db, config.initial_admin_password.as_deref()).await?;
     if command.as_deref() == Some("set-admin-password") {
         let mut password = String::new();
         std::io::stdin().read_line(&mut password)?;

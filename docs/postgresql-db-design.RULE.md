@@ -4,7 +4,7 @@
 
 ## 1. 结构事实源与迁移
 
-- [migrations/000.sql](../migrations/000.sql) 是 V0000 空库基线。新环境显式执行 `dbwong migrate`，原生开发可执行 `cargo run --locked -- migrate`。
+- [migrations/000.sql](../migrations/000.sql) 是 V0000 空库基线。进程启动时按 `schema_migrations` 自动补齐未执行的迁移（Flyway 风格，可用 `DBW_DISABLE_AUTO_MIGRATE=1` 关闭）；也可显式执行 `dbwong migrate`，原生开发可执行 `cargo run --locked -- migrate`。每次发布新增的迁移脚本必须同步登记到 `src/main.rs` 的 `MIGRATIONS` 与 `LATEST_SCHEMA`。
 - 初始化命令在事务内持有 PostgreSQL 咨询锁，创建基线并引导初始管理员。重复运行会检查已有版本和引导状态。服务启动只检查 `app_settings.schema_version`。
 - 已应用的 DDL 保持不可变，后续变更按版本顺序编号。目前执行器支持 V0000 至 [V0002](../migrations/002.sql)。[V0001](../migrations/001.sql) 新增 `QH` 查询历史表。V0002 将来源配置移到账号并新增 `RR` 发布审核单。旧连接存在来源规则时须先确认帐号级映射并安排迁移。
 - 历史 bigint 管理库须另做转换。转换应保留旧 ID 到新 ID 的映射，覆盖所有引用及审计关联，核对行数、孤立引用和关键业务数据，并将独立序列推进至已分配的最大序号之后。先在隔离副本演练，生产切换单独安排。

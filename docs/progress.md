@@ -273,3 +273,11 @@ GitHub Release v0.1.10 触发 Actions 构建 GHCR 镜像 `ghcr.io/redgreat/dbwon
 
 - **外观体系**：新增强调色（蓝/绿/紫/橙/红，浅色与深色各一套）与界面密度（标准/紧凑），按账号记忆（`dbwong-appearance:<账号>`）；强调色作用于焦点环、选中行、活动顶栏项、标签未保存点等，控件高度随密度变化。
 - **编辑器插件**：光标所在 SQL 语句整行高亮；编辑器状态栏显示行:列、字符数与选中文本数、方言；`Mod-Space` 手动补全、`Mod-/` 注释切换、`Mod-Shift-U/L` 选中大小写转换；显式启用 schema 自动补全键位。
+
+### 2026-12-02 启动自动迁移（Flyway 风格）
+
+镜像/进程启动时按 `app_settings.schema_version` 顺序自动补齐未执行的迁移，逐条写入新增的 `schema_migrations(version,name,applied_at)` 历史表（类似 Flyway/Java 迁移工具），每个迁移独立事务、失败保留已完成版本；`dbwong migrate` 子命令保留，可用 `DBW_DISABLE_AUTO_MIGRATE=1` 关闭自动迁移。`migrations/006.sql` 负责建表并回填老库缺失的历史行。因此升级镜像后无需再手工执行迁移脚本。
+
+### 2026-12-02 发布 v0.1.11 与客户端 0.1.8
+
+GitHub Release v0.1.11 构建 GHCR 镜像 `ghcr.io/redgreat/dbwong:v0.1.11`（启动即自动迁移到 schema_version=6）；`client-v0.1.8` 构建并发布 Windows 客户端。本版交付审计摘要、查询历史行数/耗时、AI 助手、生产执行、单元格批量编辑、多工作表导出、深链分离窗口、配色与编辑器增强。`deploy/dockerwong/compose.yaml` 镜像标签已更新为 v0.1.11。
