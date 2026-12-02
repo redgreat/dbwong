@@ -2,7 +2,7 @@
   import { api } from '../../shared/api.js';
   import Modal from '../../shared/components/Modal.svelte';
 
-  let { connection, object, onExport } = $props();
+  let { connection, object, onExport, density = 'standard' } = $props();
   let page = $state(null);
   let offset = $state(0);
   let sort = $state('');
@@ -90,7 +90,7 @@
       <label>倒序<input type="checkbox" bind:checked={descending}></label>
     </div>
     <div class="table-scroll">
-      <table aria-label="表行"><thead><tr>{#each page.columns as [name]}<th scope="col">{name}</th>{/each}{#if page.editable}<th>操作</th>{/if}</tr></thead>
+      <table aria-label="表行" class:grid-compact={density === 'compact'}><thead><tr>{#each page.columns as [name]}<th scope="col">{name}</th>{/each}{#if page.editable}<th>操作</th>{/if}</tr></thead>
         <tbody>{#each page.items as item}{@const row = cells(item)}
           <tr>{#each page.columns as [name]}<td class="table-data-cell" title={display(row[name])}>{display(row[name])}</td>{/each}{#if page.editable}
           <td><div class="row-actions"><button class="secondary" onclick={() => edit('update',item)}>改行</button>

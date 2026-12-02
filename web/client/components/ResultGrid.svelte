@@ -1,11 +1,43 @@
 <script>
-  let { result } = $props();
+  import { loadColumnWidths, saveColumnWidths } from '../gridDensity.js';
+
+  let { result, density = 'standard', username = '' } = $props();
   let copied = $state(false);
   let search = $state('');
   let sortColumn = $state(-1);
   let ascending = $state(true);
   let hidden = $state([]);
+  let widths = $state(loadColumnWidths(username));
+  let resize = $state(null);
   const columns = $derived((result?.columns ?? []).flatMap((name,index) => hidden.includes(index) ? [] : [{name,index}]));
+  const columnStyle = (index) => {
+    const width = widths[result?.columns?.[index]];
+    return width ? `width:${width}` : undefined;
+  };
+  function startResize(event, index) {
+    const cell = event.currentTarget.closest('th');
+    if (!cell) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = cell.offsetWidth;
+    const move = (moveEvent) => {
+      const width = Math.max(60, startWidth + moveEvent.clientX - startX);
+      widths = { ...widths, [result.columns[index]]: `${width}px` };
+    };
+    const finish = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', finish);
+      saveColumnWidths(username, widths);
+      resize = null;
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', finish);
+    resize = index;
+  }
+  function resetWidths() {
+    widths = {};
+    saveColumnWidths(username, widths);
+  }
   function toggleColumn(index) {
     hidden = hidden.includes(index) ? hidden.filter(item => item !== index) : [...hidden,index];
     if (hidden.includes(sortColumn)) sortColumn = -1;
@@ -58,15 +90,19 @@
       {#if search || hidden.length || sortColumn >= 0}
         <button class="secondary" onclick={resetView}>重置视图</button>
       {/if}
+      <button class="secondary" type="button" onclick={resetWidths}>重置列宽</button>
       <button class="secondary" onclick={copy}>{copied ? '已复制' : '复制当前结果'}</button>
     </div>{/if}
   </div>
   {#if result.columns.length}
     {#if search.trim()}<p>显示 {visible.length} / {result.rows.length} 行预览</p>{/if}
     <div class="table-scroll">
-      <table aria-label="查询结果">
-        <thead><tr>{#each columns as {name:heading,index} (index)}<th scope="col" title={result.types?.[index]} aria-sort={index === sortColumn ? (ascending ? 'ascending' : 'descending') : undefined}>
+      <table aria-label="查询结果" class:grid-compact={density === 'compact'}>
+        <thead><tr>{#each columns as {name:heading,index} (index)}<th scope="col" title={result.types?.[index]} style={columnStyle(index)}
+            aria-sort={index === sortColumn ? (ascending ? 'ascending' : 'descending') : undefined}>
           <button class="secondary result-sort" onclick={() => sort(index)}>{heading}{index === sortColumn ? (ascending ? ' ↑' : ' ↓') : ''}</button>
+          <span class="result-resizer" role="separator" aria-orientation="vertical" title="拖拽调整列宽"
+            class:active={resize === index} onmousedown={(event) => startResize(event, index)}></span>
         </th>{/each}</tr></thead>
         <tbody>{#each visible as row}<tr>{#each columns as {index} (index)}<td>{row[index] ?? 'NULL'}</td>{/each}</tr>{/each}</tbody>
       </table>

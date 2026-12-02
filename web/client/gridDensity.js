@@ -1,0 +1,41 @@
+// 结果区与表数据的行距密度、结果列宽。均为个人视图偏好，按账号持久化在浏览器本地。
+const densityKey = (username) => `dbwong-grid-density:${username}`;
+const widthKey = (username) => `dbwong-grid-widths:${username}`;
+
+export const GRID_DENSITIES = [
+  { value: 'standard', label: '标准行距' },
+  { value: 'compact', label: '紧凑行距' },
+];
+
+export function loadGridDensity(username) {
+  if (!username) return 'standard';
+  try {
+    return localStorage.getItem(densityKey(username)) === 'compact' ? 'compact' : 'standard';
+  } catch {
+    return 'standard';
+  }
+}
+
+export function saveGridDensity(username, mode) {
+  if (!username) return;
+  try {
+    localStorage.setItem(densityKey(username), mode === 'compact' ? 'compact' : 'standard');
+  } catch {}
+}
+
+export function loadColumnWidths(username) {
+  if (!username) return {};
+  try {
+    const value = JSON.parse(localStorage.getItem(widthKey(username)) ?? '{}');
+    return value && typeof value === 'object' ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveColumnWidths(username, widths) {
+  if (!username) return;
+  try {
+    localStorage.setItem(widthKey(username), JSON.stringify(widths));
+  } catch {}
+}

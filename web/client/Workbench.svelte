@@ -4,6 +4,7 @@
   import { api } from '../shared/api.js';
   import { clientSurface } from './clientBus.js';
   import { CONNECTION_SORTS, loadConnectionSort, saveConnectionSort, sortConnections } from './connectionSort.js';
+  import { GRID_DENSITIES, loadGridDensity, saveGridDensity } from './gridDensity.js';
   import Modal from '../shared/components/Modal.svelte';
   import ObjectTree from './components/ObjectTree.svelte';
   import SqlEditor from './components/SqlEditor.svelte';
@@ -197,6 +198,11 @@
   function changeSort(event) {
     sortMode = event.currentTarget.value;
     saveConnectionSort(username, sortMode);
+  }
+  let density = $state(loadGridDensity(username));
+  function changeDensity(event) {
+    density = event.currentTarget.value;
+    saveGridDensity(username, density);
   }
   const connections = $derived(sortConnections(
     data.connections.filter(row =>
@@ -399,6 +405,9 @@
               {#if active.capabilities.ddl}<option value="ddl">读写与 DDL</option>{/if}
             </select></label>
           {/if}
+          <label>行距<select aria-label="结果区行距" value={density} onchange={changeDensity}>
+              {#each GRID_DENSITIES as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
+            </select></label>
           {#if active.capabilities.transactions}
             {#if active.transaction}
               <button class="secondary" disabled={active.running} onclick={() => transaction(active,'commit')}>提交事务</button>
@@ -431,7 +440,7 @@
           {#each active.object.indexes as [name, definition]}<p><strong>{name}</strong> · <code>{definition}</code></p>{/each}
           {#key [active.connection.id,active.object.schema,active.object.object]}
             {#if ['postgres','mysql','mssql'].includes(active.connection.engine)}
-              <TableData connection={active.connection} object={active.object}
+              <TableData connection={active.connection} object={active.object} density={density}
                 onExport={(spec) => { excel = {kind:'export', mode:'table', ...spec}; }} />
             {/if}
             <StructurePreview engine={active.connection.engine} object={active.object}
@@ -458,9 +467,9 @@
         {#if active.result?.results}
           {#if active.result.failed_at}<p role="alert">第 {active.result.failed_at} 条语句失败（第 {active.result.failed_line} 行）。{active.result.partial_commit_possible ? 'MySQL DDL 可能已隐式提交，请核查目标库。' : '事务已回滚。'}</p>{/if}
           {#each active.result.results as item (item.statement + ":" + (item.result_set ?? 1))}
-            <details open><summary>语句 {item.statement}（第 {item.line} 行）{item.result_set > 1 ? " · 结果 " + item.result_set : ""}</summary><ResultGrid result={item} /></details>
+            <details open><summary>语句 {item.statement}（第 {item.line} 行）{item.result_set > 1 ? " · 结果 " + item.result_set : ""}</summary><ResultGrid result={item} {density} {username} /></details>
           {/each}
-        {:else if active.result}<ResultGrid result={active.result} />
+        {:else if active.result}<ResultGrid result={active.result} {density} {username} />
         {:else}<p class="workspace-empty">执行 SQL 后在此查看结果。</p>{/if}
       {/key}
       </section>

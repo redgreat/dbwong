@@ -21,6 +21,10 @@
 .history-sql{max-width:320px;overflow:hidden;text-overflow:ellipsis}
 .workbench-browser{display:grid;gap:12px}.workbench-browser pre{margin:0;max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .table-data-cell{max-width:240px;overflow:hidden;text-overflow:ellipsis}
+.table-scroll th{position:relative}
+.table-scroll table.grid-compact th,.table-scroll table.grid-compact td{padding:2px 6px;font-size:12px}
+.result-resizer{position:absolute;right:0;top:0;bottom:0;width:5px;cursor:col-resize;border-inline-end:1px solid transparent}
+.result-resizer:hover,.result-resizer.active{border-inline-end-color:var(--ink)}
 
 /* Workbench surfaces use split panes and compact controls. */
 .client-shell .workbench { gap:0; grid-template-columns:minmax(180px,252px) minmax(0,1fr); }
