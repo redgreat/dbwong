@@ -22,6 +22,44 @@
   let environmentFilter = $state('');
   const engines = $derived([...new Set(data.connections.map(row => row.engine))].sort());
   let tabs = $state([]);
+  let dragId = $state(null);
+  let dropId = $state(null);
+  let dropAfter = $state(false);
+  function dragStart(event, tab) {
+    dragId = tab.id;
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', String(tab.id));
+    }
+  }
+  function dragOver(event, tab) {
+    if (dragId === null || dragId === tab.id) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    const rect = event.currentTarget.getBoundingClientRect();
+    dropAfter = event.clientX >= rect.left + rect.width / 2;
+    dropId = tab.id;
+  }
+  function dropTab(event, tab) {
+    event.preventDefault();
+    const from = dragId === null ? -1 : tabs.findIndex((item) => item.id === dragId);
+    if (from < 0) {
+      dragId = null;
+      dropId = null;
+      return;
+    }
+    const [moved] = tabs.splice(from, 1);
+    let to = tabs.findIndex((item) => item.id === tab.id);
+    if (to < 0) to = tabs.length;
+    else if (dropAfter) to += 1;
+    tabs.splice(to, 0, moved);
+    dragId = null;
+    dropId = null;
+  }
+  function dragEnd() {
+    dragId = null;
+    dropId = null;
+  }
   let activeId = $state(null);
   let nextTab = 0;
   let closedTabs = $state([]);
@@ -328,7 +366,14 @@
     {#if active}
       <div class="workbench-tabs" aria-label="SQL 标签">
         {#each tabs as tab (tab.id)}
-          <div class="workbench-tab">
+          <div class="workbench-tab" draggable="true"
+            class:dragging={dragId === tab.id}
+            class:drop-before={dropId === tab.id && !dropAfter}
+            class:drop-after={dropId === tab.id && dropAfter}
+            ondragstart={(event) => dragStart(event, tab)}
+            ondragover={(event) => dragOver(event, tab)}
+            ondrop={(event) => dropTab(event, tab)}
+            ondragend={dragEnd}>
             <button class="secondary" aria-pressed={tab.id === activeId} onclick={() => {activeId=tab.id}}> {tab.title || tab.connection.name} · {environment(tab.connection.environment)} · {tab.id}</button>
             <button class="secondary" aria-label={'重命名标签 ' + tab.id} onclick={() => { renameId=tab.id; renameTitle=tab.title; }}>✎</button>
             <button class="secondary" disabled={tab.running || !!tab.transaction} aria-label={'关闭标签 ' + tab.id} onclick={() => close(tab.id)}>×</button>
