@@ -1,5 +1,5 @@
 <script>
-  import { tick, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { api } from '../../shared/api.js';
   import { loadVisibleNamespaces, saveVisibleNamespaces } from '../visibleNamespaces.js';
 
@@ -8,10 +8,16 @@
   let expanded = $state({});
   let error = $state('');
   let loading = $state(false);
-  let filter = $state('');
   let objectMenu = $state(null);
   let filterOpen = $state(false);
   let visible = $state(loadVisibleNamespaces(connection.id));
+  let searchTerm = $state('');
+  let results = $state([]);
+  let searching = $state(false);
+  let searchError = $state('');
+  let searchOpen = $state(false);
+  let requestId = 0;
+  let timer = 0;
   let tree = $state();
 
   const names = $derived((schemas ?? []).map(([name]) => name));
@@ -19,10 +25,8 @@
   const summary = $derived(visible ? `${visible.size}/${names.length}` : '');
 
   function groups(objects) {
-    const needle = filter.trim().toLowerCase();
     const found = new Map();
     for (const [name, type] of objects) {
-      if (needle && !name.toLowerCase().includes(needle)) continue;
       const kind = /view/i.test(type) ? '视图' : /table/i.test(type) ? '表' : '其他对象';
       if (!found.has(kind)) found.set(kind, []);
       found.get(kind).push([name,type]);
@@ -88,7 +92,6 @@
   async function locate() {
     if (!activeObject) return;
     const {schema,object} = activeObject;
-    filter = '';
     if (visible && !visible.has(schema)) {
       visible = new Set([...visible, schema]);
       saveVisibleNamespaces(connection.id, visible);
@@ -100,6 +103,71 @@
     target?.scrollIntoView({block:'nearest'});
     target?.focus({preventScroll:true});
   }
+
+  const typeLabel = (type) => /view/i.test(type) ? '视图' : /table/i.test(type) ? '表' : '其他对象';
+
+  function scheduleSearch() {
+    clearTimeout(timer);
+    const term = searchTerm.trim();
+    searchOpen = true;
+    if (!term) {
+      results = [];
+      searchError = '';
+      return;
+    }
+    timer = setTimeout(() => void runSearch(term), 250);
+  }
+
+  async function runSearch(term) {
+    const id = ++requestId;
+    searching = true;
+    searchError = '';
+    try {
+      const response = await api('/api/connections/metadata', {
+        kind: 'search', connection: connection.id, term,
+      });
+      if (id === requestId) {
+        results = response.rows.map(([schema, object, type]) => ({schema, object, type}));
+      }
+    } catch (failure) {
+      if (id === requestId) searchError = failure.message;
+    } finally {
+      if (id === requestId) searching = false;
+    }
+  }
+
+  function choose(row) {
+    searchTerm = '';
+    results = [];
+    searchOpen = false;
+    if (visible && !visible.has(row.schema)) {
+      visible = new Set([...visible, row.schema]);
+      saveVisibleNamespaces(connection.id, visible);
+    }
+    onObject(row.schema, row.object);
+  }
+
+  function onSearchKey(event) {
+    if (event.key === 'Escape') {
+      searchOpen = false;
+      results = [];
+    } else if (event.key === 'Enter' && results.length) {
+      event.preventDefault();
+      choose(results[0]);
+    }
+  }
+
+  onMount(() => {
+    const handler = (event) => {
+      if (!searchOpen) return;
+      if (!(event.target instanceof Element) || !event.target.closest('.object-search')) searchOpen = false;
+    };
+    window.addEventListener('click', handler);
+    return () => {
+      window.removeEventListener('click', handler);
+      clearTimeout(timer);
+    };
+  });
 </script>
 
 {#if canBrowse}
@@ -126,7 +194,22 @@
         </div>
       </div>
     {/if}
-    {#if schemas?.length}<input aria-label="筛选已展开的对象" placeholder="筛选已展开的对象" bind:value={filter}>{/if}
+    <div class="object-search">
+      <input aria-label="搜索全部对象" placeholder="搜索全部对象" bind:value={searchTerm}
+        oninput={scheduleSearch} onkeydown={onSearchKey} onfocus={() => { searchOpen = true; }}>
+      {#if searchOpen}
+        <div class="object-search-results">
+          {#if searching}<p role="status">正在搜索…</p>{/if}
+          {#if searchError}<p role="alert">{searchError}</p>{/if}
+          {#if !searching && !searchError && searchTerm.trim() && !results.length}<p>没有匹配对象</p>{/if}
+          {#each results as row (row.schema + '.' + row.object)}
+            <button type="button" onclick={() => choose(row)}>
+              <span>{row.schema}.{row.object}</span><small>{typeLabel(row.type)}</small>
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
     {#if loading}<p role="status">正在加载对象…</p>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
     {#if schemas?.length === 0}<p>没有可浏览的命名空间。</p>{/if}
@@ -157,8 +240,6 @@
                   </div>
                 {/if}
               {/each}
-            {:else}
-              {#if filter.trim() && expanded[':' + schema].objects.length}<p>没有匹配对象</p>{/if}
             {/each}
           </div>
         {/if}

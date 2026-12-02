@@ -28,6 +28,10 @@ pub enum Request {
         schema: String,
         object: String,
     },
+    Search {
+        connection: String,
+        term: String,
+    },
 }
 
 pub async fn browse(
@@ -38,6 +42,7 @@ pub async fn browse(
 ) -> Result<Json<Value>> {
     app.same_origin(&headers)?;
     let valid = |name: &str| !name.is_empty() && name.len() <= 512 && !name.contains('\0');
+    let valid_term = |term: &str| term.trim().len() >= 1 && term.len() <= 200 && !term.contains('\0');
     match &input {
         Request::Objects { schema, .. } if !valid(schema) => {
             return Err(crate::Error(axum::http::StatusCode::BAD_REQUEST));
@@ -47,13 +52,17 @@ pub async fn browse(
         {
             return Err(crate::Error(axum::http::StatusCode::BAD_REQUEST));
         }
+        Request::Search { term, .. } if !valid_term(term) => {
+            return Err(crate::Error(axum::http::StatusCode::BAD_REQUEST));
+        }
         _ => {}
     }
     let connection = match &input {
         Request::Namespaces { connection }
         | Request::Objects { connection, .. }
         | Request::Columns { connection, .. }
-        | Request::Indexes { connection, .. } => connection,
+        | Request::Indexes { connection, .. }
+        | Request::Search { connection, .. } => connection,
     };
     let db = app.db().await?;
     let actor = crate::identity(&db, &headers, false).await?;
@@ -91,6 +100,12 @@ pub async fn browse(
                       WHERE t.constraint_type='PRIMARY KEY' AND k.table_schema=c.table_schema AND k.table_name=c.table_name AND k.column_name=c.column_name) AS primary_key
              FROM information_schema.columns c WHERE c.table_schema=$1 AND c.table_name=$2 ORDER BY c.ordinal_position",
             &[&schema,&object], None).await,
+        Request::Search { connection, term } => query::execute(app, peer, headers, connection,
+            "SELECT table_schema,table_name,table_type FROM information_schema.tables
+             WHERE table_schema NOT IN ('pg_catalog','information_schema')
+               AND table_schema NOT LIKE 'pg_toast%' AND table_schema NOT LIKE 'pg_temp_%'
+               AND table_name ILIKE '%'||$1||'%' ORDER BY table_schema,table_name LIMIT 200",
+            &[&term], None).await,
         Request::Indexes { connection, schema, object } => query::execute(app, peer, headers, connection,
             "SELECT i.indexname,i.indexdef FROM pg_catalog.pg_indexes i
               WHERE i.schemaname=$1 AND i.tablename=$2 AND EXISTS (
@@ -161,6 +176,22 @@ fn other_sql(input: &Request, engine: &str) -> String {
                     JOIN sys.index_columns k ON k.object_id=i.object_id AND k.index_id=i.index_id
                     JOIN sys.columns c ON c.object_id=k.object_id AND c.column_id=k.column_id
                     WHERE s.name={schema} AND o.name={object} ORDER BY i.name,k.index_column_id")
+            }
+        }
+        Request::Search { term, .. } => {
+            let term = literal(term, engine);
+            if engine == "mysql" {
+                format!(
+                    "SELECT TABLE_SCHEMA,TABLE_NAME,TABLE_TYPE FROM INFORMATION_SCHEMA.TABLES
+                     WHERE TABLE_SCHEMA NOT IN ('mysql','sys','information_schema','performance_schema')
+                       AND TABLE_NAME LIKE CONCAT('%',{term},'%') ORDER BY TABLE_SCHEMA,TABLE_NAME LIMIT 200"
+                )
+            } else {
+                format!(
+                    "SELECT s.name,o.name,CASE o.type WHEN 'U' THEN 'BASE TABLE' WHEN 'V' THEN 'VIEW' ELSE o.type END
+                     FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id
+                     WHERE o.type IN ('U','V') AND o.name LIKE '%'+{term}+'%' ORDER BY s.name,o.name"
+                )
             }
         }
     }

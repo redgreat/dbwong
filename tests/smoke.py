@@ -449,6 +449,10 @@ if probe_dsn:
     call(admin, "/api/admin", {**query_grant, "allow": True, "level": "ddl"}, 204)
     assert call(dba, cap, {"connection": query_id})["ddl"]
     workbench(f"CREATE TABLE {ident} (id int PRIMARY KEY, label text)", "ddl")
+    found = call(dba, meta, {"kind": "search", "connection": query_id, "term": "M2 Test"})["rows"]
+    assert found and found[0][0] == "public" and "M2 Test" in found[0][1], found
+    call(dba, meta, {"kind": "search", "connection": query_id, "term": ""}, 400)
+    call(dba, meta, {"kind": "search", "connection": query_id, "term": "x" * 201}, 400)
     assert workbench(f"INSERT INTO {ident} VALUES (1, '中文')", "write")["affected"] == 1
     assert workbench(f"UPDATE {ident} SET label='改' WHERE id=1", "write")["affected"] == 1
     assert workbench(f"SELECT label FROM {ident}")["rows"] == [["改"]]
