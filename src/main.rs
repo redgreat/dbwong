@@ -659,7 +659,11 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             tx.batch_execute(include_str!("../migrations/003.sql"))
                 .await?;
         }
-        if schema_version(&*tx).await? != 3 {
+        if schema_version(&*tx).await? == 3 {
+            tx.batch_execute(include_str!("../migrations/004.sql"))
+                .await?;
+        }
+        if schema_version(&*tx).await? != 4 {
             return Err("unsupported dbwong schema version".into());
         }
         if !tx
@@ -681,7 +685,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         tx.commit().await?;
         return Ok(());
     }
-    if schema_version(&**db).await? != 3 {
+    if schema_version(&**db).await? != 4 {
         return Err("apply the current schema with dbwong migrate before starting".into());
     }
     if command.as_deref() == Some("set-admin-password") {

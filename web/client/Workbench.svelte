@@ -4,7 +4,7 @@
   import { api } from '../shared/api.js';
   import { clientSurface } from './clientBus.js';
   import { CONNECTION_SORTS, loadConnectionSort, saveConnectionSort, sortConnections } from './connectionSort.js';
-  import { GRID_DENSITIES, loadGridDensity, saveGridDensity } from './gridDensity.js';
+  import { GRID_DENSITIES, TAB_COLORS, loadGridDensity, loadTabColors, saveGridDensity, saveTabColors } from './gridDensity.js';
   import Modal from '../shared/components/Modal.svelte';
   import ObjectTree from './components/ObjectTree.svelte';
   import SqlEditor from './components/SqlEditor.svelte';
@@ -232,6 +232,15 @@
   function changeDensity(event) {
     density = event.currentTarget.value;
     saveGridDensity(username, density);
+  }
+  let tabColors = $state(loadTabColors(username));
+  const tabColorOf = (connectionId) => tabColors[connectionId] ?? '';
+  function setTabColor(connectionId, color) {
+    const next = { ...tabColors };
+    if (color) next[connectionId] = color;
+    else delete next[connectionId];
+    tabColors = next;
+    saveTabColors(username, next);
   }
   const connections = $derived(sortConnections(
     data.connections.filter(row =>
@@ -474,7 +483,7 @@
     {#if active}
       <div class="workbench-tabs" aria-label="SQL 标签">
         {#each tabs as tab (tab.id)}
-          <div class="workbench-tab" draggable="true"
+          <div class="workbench-tab tab-color-{tabColorOf(tab.connection.id)}" draggable="true"
             oncontextmenu={(event) => openTabMenu(event, tab)}
             class:dragging={dragId === tab.id}
             class:drop-before={dropId === tab.id && !dropAfter}
@@ -505,6 +514,15 @@
         {#if tab}
           <div class="tab-menu" style="left:{tabMenu.x}px;top:{tabMenu.y}px" onclick={(event) => event.stopPropagation()}>
             <button type="button" onclick={() => { renameId = tab.id; renameTitle = tab.title; closeTabMenu(); }}>重命名标签</button>
+            <div class="tab-colors"><span>标签颜色</span>
+              {#each TAB_COLORS as color (color.key)}
+                <button type="button" class="tab-color-dot tab-color-{color.key}" aria-label={'设为' + color.label}
+                  aria-pressed={tabColorOf(tab.connection.id) === color.key}
+                  onclick={() => setTabColor(tab.connection.id, color.key)}></button>
+              {/each}
+              <button type="button" class="secondary" disabled={!tabColorOf(tab.connection.id)}
+                onclick={() => setTabColor(tab.connection.id, '')}>清除</button>
+            </div>
             <button type="button" onclick={() => togglePin(tab)}>{tab.pinned ? '取消置顶' : '置顶标签'}</button>
             <button type="button" onclick={() => duplicateTab(tab)}>复制标签</button>
             <button type="button" disabled={tab.running || !!tab.transaction || tab.pinned} onclick={() => { closeTabMenu(); requestClose(tab); }}>关闭标签</button>

@@ -43,6 +43,32 @@ const tableColumnsKey = (username, table) =>
 
 const resultFilterKey = (username) => `dbwong-grid-filters:${username}`;
 
+const tabColorKey = (username) => `dbwong-tab-colors:${username}`;
+export const TAB_COLORS = [
+  { key: 'blue', label: '蓝' },
+  { key: 'green', label: '绿' },
+  { key: 'orange', label: '橙' },
+  { key: 'purple', label: '紫' },
+  { key: 'red', label: '红' },
+];
+
+export function loadTabColors(username) {
+  if (!username) return {};
+  try {
+    const value = JSON.parse(localStorage.getItem(tabColorKey(username)) ?? '{}');
+    return value && typeof value === 'object' ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveTabColors(username, colors) {
+  if (!username) return;
+  try {
+    localStorage.setItem(tabColorKey(username), JSON.stringify(colors));
+  } catch {}
+}
+
 export function loadResultFilters(username) {
   if (!username) return { search: '', filters: {} };
   try {

@@ -57,7 +57,21 @@
 .param-hint{color:var(--muted);font-size:12px;margin:0}
 dialog label{display:grid;gap:5px;font-weight:500}
 .history-mode{display:inline-block;padding:1px 6px;border:1px solid var(--line);border-radius:4px;font-size:11px;color:var(--muted)}
-.history-mode.mode-read{color:#166534}
+.history-stats{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.workbench-tab.tab-color-blue{box-shadow:inset 3px 0 0 #2563eb}
+.workbench-tab.tab-color-green{box-shadow:inset 3px 0 0 #16a34a}
+.workbench-tab.tab-color-orange{box-shadow:inset 3px 0 0 #ea580c}
+.workbench-tab.tab-color-purple{box-shadow:inset 3px 0 0 #9333ea}
+.workbench-tab.tab-color-red{box-shadow:inset 3px 0 0 #dc2626}
+.tab-colors{display:flex;align-items:center;gap:5px;padding:5px 8px;border-top:1px solid var(--line)}
+.tab-colors span{color:var(--muted);font-size:12px}
+.tab-color-dot{width:16px;height:16px;border-radius:50%;border:2px solid transparent;padding:0;min-width:0}
+.tab-color-dot.tab-color-blue{background:#2563eb}
+.tab-color-dot.tab-color-green{background:#16a34a}
+.tab-color-dot.tab-color-orange{background:#ea580c}
+.tab-color-dot.tab-color-purple{background:#9333ea}
+.tab-color-dot.tab-color-red{background:#dc2626}
+.tab-color-dot[aria-pressed=true]{border-color:var(--action);box-shadow:0 0 0 2px var(--soft)}.history-mode.mode-read{color:#166534}
 .history-mode.mode-write{color:#0e7490}
 .history-mode.mode-ddl{color:#7e22ce}
 :root[data-theme=dark] .history-mode.mode-read{color:#86efac}

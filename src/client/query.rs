@@ -197,8 +197,39 @@ pub async fn read(
         .ok()
         .and_then(|Json(value)| value.get("request"))
         .and_then(Value::as_str);
-    db.execute("UPDATE query_histories SET status=$1,request_id=coalesce($2,request_id),updateduser=$3 WHERE id=$4 AND account_id=$3::varchar::char(12)",
-        &[&status,&request,&actor,&history]).await?;
+    // 记录本次执行的行数与耗时，供查询历史展示“返回 N 行 · X ms”。
+    let (row_count, elapsed_ms) = match &result {
+        Ok(Json(value)) => {
+            let direct = value["rows"]
+                .as_array()
+                .map(|rows| rows.len() as i32)
+                .or(value["affected"].as_i64().map(|count| count as i32));
+            let total = direct.or_else(|| {
+                value["results"].as_array().map(|items| {
+                    items
+                        .iter()
+                        .map(|item| {
+                            item["rows"]
+                                .as_array()
+                                .map(|rows| rows.len() as i32)
+                                .or(item["affected"].as_i64().map(|count| count as i32))
+                                .unwrap_or(0)
+                        })
+                        .sum()
+                })
+            });
+            (
+                total,
+                value
+                    .get("elapsed_ms")
+                    .and_then(Value::as_i64)
+                    .map(|ms| ms as i32),
+            )
+        }
+        _ => (None, None),
+    };
+    db.execute("UPDATE query_histories SET status=$1,request_id=coalesce($2,request_id),row_count=coalesce($3,row_count),elapsed_ms=coalesce($4,elapsed_ms),updateduser=$5 WHERE id=$6 AND account_id=$5::varchar::char(12)",
+        &[&status,&request,&row_count,&elapsed_ms,&actor,&history]).await?;
     result
 }
 

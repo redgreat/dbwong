@@ -246,3 +246,9 @@ GitHub Release v0.1.10 触发 Actions 构建 GHCR 镜像 `ghcr.io/redgreat/dbwon
 继续接入 dbx 的结果与历史细节：结果区的全局搜索与按列筛选按账号记忆（`dbwong-grid-filters:<账号>`）；查询历史支持按执行模式筛选并复制单条 SQL；表数据加载显示加载态。
 
 再成批接入 dbx 的交互能力：连接列表支持多选并批量收藏/取消收藏/打开（最多 5 个标签）；对象树补齐未展开、无命名空间等空状态并统一加载文案；SQL 编辑器支持 `$N`、`:name`、`@name`、`?` 占位符填值后替换到草稿；结构变更 SQL 支持自定义类型、非空约束和多列索引。
+
+### 2026-12-02 后端补强：查询历史记录行数与耗时
+
+迁移 `migrations/004.sql` 为 `query_histories` 增加 `row_count`、`elapsed_ms`（schema_version=4）。查询执行完成后由服务端回写本次返回/影响行数与耗时，`/api/connections/history` 一并返回，客户端历史列表展示“返回 N 行 · X ms”。发布新版前需在实例上执行 `dbwong migrate`。
+
+同批客户端细节：结果区工具条新增「导出 CSV」（导出当前视图，带 BOM）；标签支持按连接设置颜色分组（`dbwong-tab-colors:<账号>`，右键标签选择），便于区分生产/测试或项目。

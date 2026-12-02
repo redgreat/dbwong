@@ -474,6 +474,7 @@ if probe_dsn:
     assert call(admin, "/api/connections/history")["entries"] == []
     history = call(dba, "/api/connections/history")["entries"]
     assert any(item["sql"] == f"DROP TABLE {ident}" and item["status"] == "ok" for item in history)
+    assert any(item.get("row_count") is not None and item.get("elapsed_ms") is not None for item in history), history[:3]
     assert any(event["sql"] == f"DROP TABLE {ident}" for event in call(admin, "/api/audit")["events"])
     assert all(event["sql"] is None for event in call(other, "/api/audit")["events"])
     assert any(item["status"] == "denied" and item["connection"] == prod_id for item in history)

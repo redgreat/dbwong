@@ -78,7 +78,8 @@
       <tbody>{#each visible as entry (entry.id)}
         <tr><td>{new Date(entry.created_at).toLocaleString()}</td><td>{entry.name ?? entry.connection}</td>
           <td><span class="history-mode mode-{entry.mode}">{modeLabel(entry.mode)}</span></td>
-          <td>{labels[entry.status] ?? entry.status}</td><td class="history-sql">{@html highlight(entry.sql, search)}</td>
+          <td>{labels[entry.status] ?? entry.status}{#if entry.row_count !== null || entry.elapsed_ms !== null}
+            <small class="history-stats">{entry.row_count !== null ? entry.row_count + ' 行' : ''}{entry.elapsed_ms !== null ? (entry.row_count !== null ? ' · ' : '') + entry.elapsed_ms + ' ms' : ''}</small>{/if}</td><td class="history-sql">{@html highlight(entry.sql, search)}</td>
           <td><button class="secondary" onclick={() => onSelect(entry)}>打开为新标签</button>
             <button class="secondary" type="button" onclick={() => void copySql(entry)}>{copiedId === entry.id ? '已复制' : '复制 SQL'}</button></td></tr>
       {/each}</tbody>

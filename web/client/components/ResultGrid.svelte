@@ -137,6 +137,22 @@
       copiedColumns = false;
     }
   }
+  // 仅导出当前视图（应用了筛选与排序后的可见行），带 BOM 便于 Excel 打开。
+  function exportCsv() {
+    const escape = (value) => {
+      const text = value === null || value === undefined ? '' : String(value);
+      return /[",\n\r]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
+    };
+    const header = columns.map(({name}) => escape(name)).join(',');
+    const body = visible.map((row) => columns.map(({index}) => escape(row[index])).join(','));
+    const blob = new Blob(['﻿' + header + '\n' + body.join('\n')], {type: 'text/csv;charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'dbwong-result-' + new Date().toISOString().slice(0, 19).replaceAll(':', '-') + '.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   async function copy() {
     const escape = value => String(value ?? 'NULL').replaceAll('\t', ' ').replaceAll('\r', ' ').replaceAll('\n', ' ');
     const lines = [result.columns, ...visible].map(row => columns.map(({index}) => escape(row[index])).join('\t'));
@@ -175,6 +191,7 @@
       <button class="secondary" type="button" onclick={resetWidths}>重置列宽</button>
       <button class="secondary" onclick={copy}>{copied ? '已复制' : '复制当前结果'}</button>
       <button class="secondary" type="button" onclick={copyColumns}>{copiedColumns ? '已复制' : '复制列名'}</button>
+      <button class="secondary" type="button" onclick={exportCsv}>导出 CSV</button>
     </div>{/if}
   </div>
   {#if result.columns.length}
