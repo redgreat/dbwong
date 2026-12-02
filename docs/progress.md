@@ -226,3 +226,5 @@ GitHub Release v0.1.9 触发 Actions 构建 GHCR 镜像 `ghcr.io/redgreat/dbwong
 查询历史对当前已加载记录的关键字做高亮（文本先转义再插入 `mark`），便于在长 SQL 里定位匹配。
 
 再接入 dbx 的表数据分页大小：表数据浏览支持 25/50/100 行每页，按账号记忆；服务端 `/api/connections/table` 的 browse 新增 `limit`（1–200），分页游标与「上一页」步长随页大小调整。
+
+再接入 dbx 的未保存草稿提示：关闭带未保存 SQL 的标签时先确认（继续编辑 / 丢弃并关闭），运行中、事务中或置顶标签仍不可关闭。

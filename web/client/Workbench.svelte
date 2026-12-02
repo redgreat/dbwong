@@ -255,6 +255,22 @@
     if (id === activeId) activeId = tabs[Math.max(0,index - 1)]?.id ?? null;
   }
 
+  // 有关闭前未保存草稿的确认；运行中、事务中或置顶标签不可关闭。
+  let closingTab = $state(null);
+  function requestClose(tab) {
+    if (tab.running || tab.transaction || tab.pinned) return;
+    if (tab.draft.trim()) {
+      closingTab = tab;
+      return;
+    }
+    close(tab.id);
+  }
+  function confirmClose() {
+    const tab = closingTab;
+    closingTab = null;
+    if (tab) close(tab.id);
+  }
+
   let tabMenu = $state(null);
   function openTabMenu(event, tab) {
     event.preventDefault();
@@ -425,7 +441,7 @@
             <button class="secondary" aria-label={'重命名标签 ' + tab.id} onclick={() => { renameId=tab.id; renameTitle=tab.title; }}>✎</button>
             <button class="secondary tab-pin" aria-pressed={!!tab.pinned} title={tab.pinned ? '取消置顶' : '置顶标签'}
               aria-label={(tab.pinned ? '取消置顶 ' : '置顶 ') + tab.id} onclick={() => togglePin(tab)}>{tab.pinned ? '★' : '☆'}</button>
-            <button class="secondary" disabled={tab.running || !!tab.transaction || tab.pinned} aria-label={'关闭标签 ' + tab.id} onclick={() => close(tab.id)}>×</button>
+            <button class="secondary" disabled={tab.running || !!tab.transaction || tab.pinned} aria-label={'关闭标签 ' + tab.id} onclick={() => requestClose(tab)}>×</button>
           </div>
         {/each}
       </div>
@@ -445,13 +461,22 @@
             <button type="button" onclick={() => { renameId = tab.id; renameTitle = tab.title; closeTabMenu(); }}>重命名标签</button>
             <button type="button" onclick={() => togglePin(tab)}>{tab.pinned ? '取消置顶' : '置顶标签'}</button>
             <button type="button" onclick={() => duplicateTab(tab)}>复制标签</button>
-            <button type="button" disabled={tab.running || !!tab.transaction} onclick={() => { close(tab.id); closeTabMenu(); }}>关闭标签</button>
+            <button type="button" disabled={tab.running || !!tab.transaction || tab.pinned} onclick={() => { closeTabMenu(); requestClose(tab); }}>关闭标签</button>
             <button type="button" disabled={tabs.length < 2} onclick={() => closeOtherTabs(tab.id)}>关闭其他标签</button>
             <button type="button" disabled={tabs.findIndex(item => item.id === tab.id) === 0} onclick={() => closeSideTabs(tab.id, 'left')}>关闭左侧标签</button>
             <button type="button" disabled={tabs.findIndex(item => item.id === tab.id) === tabs.length - 1} onclick={() => closeSideTabs(tab.id, 'right')}>关闭右侧标签</button>
             <button type="button" disabled={tabs.length < 2} onclick={closeAllTabs}>关闭全部标签</button>
           </div>
         {/if}
+      {/if}
+      {#if closingTab}
+        <Modal title="放弃未保存的草稿？" close={() => { closingTab = null; }}>
+          <p>标签 {closingTab.title || closingTab.id} 有未保存的 SQL，关闭后将丢弃且无法恢复。</p>
+          <div class="row-actions">
+            <button class="secondary" type="button" onclick={() => { closingTab = null; }}>继续编辑</button>
+            <button class="destructive" type="button" onclick={confirmClose}>丢弃并关闭</button>
+          </div>
+        </Modal>
       {/if}
       <div class="workspace-target">{active.connection.name} · {active.connection.engine} · {environment(active.connection.environment)}{#if active.object} · {active.object.schema}.{active.object.object}{/if}</div>
       {#if active.loading}<p role="status">正在检查连接权限…</p>{/if}
