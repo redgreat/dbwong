@@ -1,11 +1,21 @@
 <script>
   import { api } from '../../shared/api.js';
-  import { GRID_PAGE_SIZES, loadFreezeFirstColumn, loadPageSize, saveFreezeFirstColumn, savePageSize } from '../gridDensity.js';
+  import { GRID_PAGE_SIZES, loadFreezeFirstColumn, loadPageSize, loadTableColumns, saveFreezeFirstColumn, savePageSize, saveTableColumns } from '../gridDensity.js';
   import Modal from '../../shared/components/Modal.svelte';
 
   let { connection, object, onExport, density = 'standard', username = '' } = $props();
+  const tableKey = { connection: connection.id, schema: object.schema, object: object.object };
   let freeze = $state(loadFreezeFirstColumn(username));
   let pageSize = $state(loadPageSize(username));
+  let hidden = $state(new Set(loadTableColumns(username, tableKey)));
+  const shown = $derived((page?.columns ?? []).filter(([name]) => !hidden.has(name)));
+  function toggleColumn(name, visible) {
+    const next = new Set(hidden);
+    if (visible) next.delete(name);
+    else next.add(name);
+    hidden = next;
+    saveTableColumns(username, tableKey, [...next]);
+  }
   function toggleFreeze(event) {
     freeze = event.currentTarget.checked;
     saveFreezeFirstColumn(username, freeze);
@@ -87,6 +97,12 @@
     <h2>表数据</h2>
     <div class="row-actions">
       <label class="result-freeze"><input type="checkbox" checked={freeze} onchange={toggleFreeze}>冻结首列</label>
+      <details class="result-columns"><summary>显示列</summary>
+        {#each page?.columns ?? [] as [name] (name)}
+          <label><input type="checkbox" checked={!hidden.has(name)} disabled={!hidden.has(name) && shown.length === 1}
+            onchange={(event) => toggleColumn(name, event.currentTarget.checked)}>{name}</label>
+        {/each}
+      </details>
       <button class="secondary" disabled={busy} onclick={() => load()}>{page ? '重新查询' : '浏览表数据'}</button>
       {#if page}<button class="secondary" disabled={busy} onclick={() => onExport?.({
         schema:object.schema, table:object.object, offset, sort, descending, filterColumn, filter
@@ -103,12 +119,12 @@
       <label>倒序<input type="checkbox" bind:checked={descending}></label>
     </div>
     <div class="table-scroll">
-      <table aria-label="表行" class:grid-compact={density === 'compact'} class:grid-freeze-first={freeze}><thead><tr>{#each page.columns as [name]}<th scope="col">{name}</th>{/each}{#if page.editable}<th>操作</th>{/if}</tr></thead>
+      <table aria-label="表行" class:grid-compact={density === 'compact'} class:grid-freeze-first={freeze}><thead><tr>{#each shown as [name]}<th scope="col">{name}</th>{/each}{#if page.editable}<th>操作</th>{/if}</tr></thead>
         <tbody>{#each page.items as item}{@const row = cells(item)}
-          <tr>{#each page.columns as [name]}<td class="table-data-cell" title={display(row[name])}>{display(row[name])}</td>{/each}{#if page.editable}
+          <tr>{#each shown as [name]}<td class="table-data-cell" title={display(row[name])}>{display(row[name])}</td>{/each}{#if page.editable}
           <td><div class="row-actions"><button class="secondary" onclick={() => edit('update',item)}>改行</button>
           <button class="secondary destructive" onclick={() => edit('delete',item)}>删行</button></div></td>{/if}</tr>
-        {:else}<tr><td colspan={page.columns.length + Number(page.editable)}>暂无数据</td></tr>{/each}</tbody>
+        {:else}<tr><td colspan={shown.length + Number(page.editable)}>暂无数据</td></tr>{/each}</tbody>
       </table>
     </div>
     <div class="row-actions">

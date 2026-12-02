@@ -9,6 +9,7 @@
   let sortColumn = $state(-1);
   let ascending = $state(true);
   let hidden = $state(new Set(loadHiddenColumns(username)));
+  let filters = $state({});
   let widths = $state(loadColumnWidths(username));
   let freeze = $state(loadFreezeFirstColumn(username));
   let typeColors = $state(loadTypeColors(username));
@@ -80,7 +81,15 @@
   }
   const visible = $derived.by(() => {
     const term = search.trim().toLowerCase();
-    const rows = (result?.rows ?? []).filter(row => !term || columns.some(({index}) => String(row[index] ?? 'NULL').toLowerCase().includes(term)));
+    const rows = (result?.rows ?? []).filter((row) => {
+      if (term && !columns.some(({index}) => String(row[index] ?? 'NULL').toLowerCase().includes(term))) {
+        return false;
+      }
+      return columns.every(({index}) => {
+        const filter = (filters[index] ?? '').trim().toLowerCase();
+        return !filter || String(row[index] ?? 'NULL').toLowerCase().includes(filter);
+      });
+    });
     if (sortColumn < 0) return rows;
     return rows.sort((a,b) => {
       if (a[sortColumn] == null) return b[sortColumn] == null ? 0 : 1;
@@ -107,6 +116,7 @@
   function resetView() {
     hidden = new Set();
     saveHiddenColumns(username, []);
+    filters = {};
     sortColumn = -1;
     saveColumnSort(username, null);
     search = '';
@@ -143,7 +153,14 @@
             onchange={() => toggleColumn(index)}>{name || '列 ' + (index + 1)}</label>
         {/each}
       </details>
-      {#if search || hidden.size || sortColumn >= 0}
+      <details class="result-column-filters"><summary>按列筛选</summary>
+        {#each columns as {name,index} (index)}
+          <input aria-label={'筛选列 ' + (name || ('列 ' + (index + 1)))} placeholder={name || '列 ' + (index + 1)}
+            value={filters[index] ?? ''}
+            oninput={(event) => { filters = { ...filters, [index]: event.currentTarget.value }; copied = false; }}>
+        {/each}
+      </details>
+      {#if search || hidden.size || sortColumn >= 0 || Object.keys(filters).length}
         <button class="secondary" onclick={resetView}>重置视图</button>
       {/if}
       <label class="result-freeze"><input type="checkbox" checked={freeze} onchange={toggleFreeze}>冻结首列</label>
@@ -154,7 +171,7 @@
     </div>{/if}
   </div>
   {#if result.columns.length}
-    {#if search.trim()}<p>显示 {visible.length} / {result.rows.length} 行预览</p>{/if}
+    {#if search.trim() || Object.keys(filters).length}<p>显示 {visible.length} / {result.rows.length} 行预览</p>{/if}
     <div class="table-scroll">
       <table aria-label="查询结果" class:grid-compact={density === 'compact'} class:grid-freeze-first={freeze} class:type-colors={typeColors}>
         <thead><tr><th class="result-rownum" scope="col" aria-label="行号">#</th>{#each columns as {name:heading,index} (index)}<th scope="col" title={result.types?.[index]} style={columnStyle(index)}

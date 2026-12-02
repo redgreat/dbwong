@@ -279,7 +279,7 @@
       {/if}
     </div>
     {#if loading}<p role="status">正在加载对象…</p>{/if}
-    {#if error}<p role="alert">{error}</p>{/if}
+    {#if error}<p role="alert">{error} <button class="secondary" type="button" disabled={loading} onclick={load}>重试</button></p>{/if}
     {#if schemas?.length === 0}<p>没有可浏览的命名空间。</p>{/if}
     {#if visible && !shown.length}<p>当前筛选未显示任何命名空间。</p>{/if}
     {#each shown as schema (schema)}

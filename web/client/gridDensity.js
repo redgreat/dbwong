@@ -38,6 +38,26 @@ const typeColorKey = (username) => `dbwong-grid-type-colors:${username}`;
 
 const sortKey = (username) => `dbwong-grid-sort:${username}`;
 
+const tableColumnsKey = (username, table) =>
+  `dbwong-table-columns:${username}:${table.connection}:${table.schema}.${table.object}`;
+
+export function loadTableColumns(username, table) {
+  if (!username || !table?.connection) return [];
+  try {
+    const value = JSON.parse(localStorage.getItem(tableColumnsKey(username, table)) ?? '[]');
+    return Array.isArray(value) ? [...new Set(value.filter((item) => typeof item === 'string'))] : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveTableColumns(username, table, names) {
+  if (!username || !table?.connection) return;
+  try {
+    localStorage.setItem(tableColumnsKey(username, table), JSON.stringify([...new Set(names)].sort()));
+  } catch {}
+}
+
 export function loadColumnSort(username) {
   if (!username) return null;
   try {
