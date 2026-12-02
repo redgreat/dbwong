@@ -158,6 +158,13 @@
   }
 
   const typeLabel = (type) => /view/i.test(type) ? '视图' : /table/i.test(type) ? '表' : '其他对象';
+  const icons = {
+    schema: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/>',
+    table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/>',
+    view: '<path d="M3 5h18v14H3z"/><path d="M7 12h10"/>',
+    other: '<rect x="4" y="4" width="16" height="16" rx="2"/>',
+  };
+  const iconFor = (type) => icons[/view/i.test(type) ? 'view' : /table/i.test(type) ? 'table' : 'other'];
 
   function scheduleSearch() {
     clearTimeout(timer);
@@ -269,19 +276,21 @@
     {#if visible && !shown.length}<p>当前筛选未显示任何命名空间。</p>{/if}
     {#each shown as schema (schema)}
       <div>
-        <button class="secondary" data-row-key={'schema:' + schema} aria-expanded={!!expanded[':' + schema]} onclick={() => toggle(schema)}>{schema}</button>
+        <button class="secondary" data-row-key={'schema:' + schema} aria-expanded={!!expanded[':' + schema]} onclick={() => toggle(schema)}>
+          <svg class="object-icon" viewBox="0 0 24 24" aria-hidden="true">{@html icons.schema}</svg>{schema}</button>
         {#if expanded[':' + schema]}
           <div class="tree-children">
             {#if expanded[':' + schema].loading}<p>加载中…</p>
             {:else if expanded[':' + schema].error}<p role="alert">{expanded[':' + schema].error}</p>
             {:else if !expanded[':' + schema].objects.length}<p>暂无对象</p>{/if}
             {#each groups(expanded[':' + schema].objects) as [group, objects] (group)}
-              <small class="object-kind">{group} · {objects.length}</small>
+              <small class="object-kind"><svg class="object-icon" viewBox="0 0 24 24" aria-hidden="true">{@html icons[group === '表' ? 'table' : group === '视图' ? 'view' : 'other']}</svg>{group} · {objects.length}</small>
               {#each objects as [object, kind] (object)}
                 <div class="object-row">
                   <button class="secondary" data-row-key={'object:' + schema + '.' + object} title={kind}
                     aria-pressed={activeObject?.schema === schema && activeObject?.object === object}
-                    onclick={() => { objectMenu = null; onObject(schema, object); }}>{object}</button>
+                    onclick={() => { objectMenu = null; onObject(schema, object); }}>
+                    <svg class="object-icon" viewBox="0 0 24 24" aria-hidden="true">{@html iconFor(kind)}</svg>{object}</button>
                   <button class="secondary" aria-label={'操作 ' + object}
                     aria-expanded={objectMenu?.schema === schema && objectMenu?.object === object}
                     onclick={() => { objectMenu = objectMenu?.schema === schema && objectMenu?.object === object ? null : {schema, object}; }}>⋯</button>
