@@ -1,12 +1,12 @@
 <script>
-  import { loadColumnWidths, loadFreezeFirstColumn, saveColumnWidths, saveFreezeFirstColumn } from '../gridDensity.js';
+  import { loadColumnWidths, loadFreezeFirstColumn, loadHiddenColumns, saveColumnWidths, saveFreezeFirstColumn, saveHiddenColumns } from '../gridDensity.js';
 
   let { result, density = 'standard', username = '' } = $props();
   let copied = $state(false);
   let search = $state('');
   let sortColumn = $state(-1);
   let ascending = $state(true);
-  let hidden = $state([]);
+  let hidden = $state(new Set(loadHiddenColumns(username)));
   let widths = $state(loadColumnWidths(username));
   let freeze = $state(loadFreezeFirstColumn(username));
   function toggleFreeze(event) {
@@ -14,7 +14,7 @@
     saveFreezeFirstColumn(username, freeze);
   }
   let resize = $state(null);
-  const columns = $derived((result?.columns ?? []).flatMap((name,index) => hidden.includes(index) ? [] : [{name,index}]));
+  const columns = $derived((result?.columns ?? []).flatMap((name,index) => hidden.has(name) ? [] : [{name,index}]));
   const columnStyle = (index) => {
     const width = widths[result?.columns?.[index]];
     return width ? `width:${width}` : undefined;
@@ -44,8 +44,13 @@
     saveColumnWidths(username, widths);
   }
   function toggleColumn(index) {
-    hidden = hidden.includes(index) ? hidden.filter(item => item !== index) : [...hidden,index];
-    if (hidden.includes(sortColumn)) sortColumn = -1;
+    const name = result.columns[index];
+    const next = new Set(hidden);
+    if (next.has(name)) next.delete(name);
+    else next.add(name);
+    hidden = next;
+    saveHiddenColumns(username, [...next]);
+    if (sortColumn >= 0 && next.has(result.columns[sortColumn])) sortColumn = -1;
     copied = false;
   }
   const visible = $derived.by(() => {
@@ -64,7 +69,8 @@
     copied = false;
   }
   function resetView() {
-    hidden = [];
+    hidden = new Set();
+    saveHiddenColumns(username, []);
     sortColumn = -1;
     search = '';
     copied = false;
@@ -88,11 +94,11 @@
       <input aria-label="筛选结果预览" placeholder="筛选结果预览" bind:value={search} oninput={() => { copied = false; }}>
       <details class="result-columns"><summary>显示列</summary>
         {#each result.columns as name,index}
-          <label><input type="checkbox" checked={!hidden.includes(index)} disabled={!hidden.includes(index) && columns.length === 1}
+          <label><input type="checkbox" checked={!hidden.has(name)} disabled={!hidden.has(name) && columns.length === 1}
             onchange={() => toggleColumn(index)}>{name || '列 ' + (index + 1)}</label>
         {/each}
       </details>
-      {#if search || hidden.length || sortColumn >= 0}
+      {#if search || hidden.size || sortColumn >= 0}
         <button class="secondary" onclick={resetView}>重置视图</button>
       {/if}
       <label class="result-freeze"><input type="checkbox" checked={freeze} onchange={toggleFreeze}>冻结首列</label>

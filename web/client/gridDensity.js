@@ -25,6 +25,25 @@ export function saveGridDensity(username, mode) {
 
 const freezeKey = (username) => `dbwong-grid-freeze:${username}`;
 
+const hiddenKey = (username) => `dbwong-grid-hidden:${username}`;
+
+export function loadHiddenColumns(username) {
+  if (!username) return [];
+  try {
+    const value = JSON.parse(localStorage.getItem(hiddenKey(username)) ?? '[]');
+    return Array.isArray(value) ? [...new Set(value.filter((item) => typeof item === 'string'))] : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveHiddenColumns(username, names) {
+  if (!username) return;
+  try {
+    localStorage.setItem(hiddenKey(username), JSON.stringify([...new Set(names)].sort()));
+  } catch {}
+}
+
 export function loadFreezeFirstColumn(username) {
   if (!username) return false;
   try {

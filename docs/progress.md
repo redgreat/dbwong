@@ -218,3 +218,5 @@ GitHub Release v0.1.9 触发 Actions 构建 GHCR 镜像 `ghcr.io/redgreat/dbwong
 表数据同样支持冻结首列，与结果区共用同一账号偏好。
 
 再接入 dbx 的对象树分组折叠：表/视图/其他对象分组可折叠，折叠状态按连接记忆（`dbwong-tree-groups:<连接 ID>`），展开箭头与计数保持在分组标题上。
+
+再接入 dbx 的结果区列显隐记忆：结果区隐藏的列按列名记忆（`dbwong-grid-hidden:<账号>`），与列宽一样按账号持久化；「重置视图」同时清空隐藏列。
