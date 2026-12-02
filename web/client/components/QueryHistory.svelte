@@ -15,6 +15,8 @@
     [entry.sql,entry.name ?? entry.connection].some(value => String(value).toLowerCase().includes(search.trim().toLowerCase()))
   ));
   const labels = {cancelled:'已取消',pending:'待核查',ok:'成功',failed:'失败',timeout:'超时',denied:'已拒绝',cancel_unconfirmed:'取消待确认'};
+  const modeLabels = {read:'只读', write:'读写', ddl:'DDL'};
+  const modeLabel = (mode) => modeLabels[mode] ?? mode;
 
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (ch) => (
     {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]
@@ -57,9 +59,10 @@
   </div>
   {#if entries.length && !visible.length}<p>已加载记录中没有匹配结果</p>{/if}
   <div class="table-scroll">
-    <table aria-label="历史查询"><thead><tr><th>时间</th><th>连接</th><th>结果</th><th>SQL</th><th>操作</th></tr></thead>
+    <table aria-label="历史查询"><thead><tr><th>时间</th><th>连接</th><th>模式</th><th>结果</th><th>SQL</th><th>操作</th></tr></thead>
       <tbody>{#each visible as entry (entry.id)}
         <tr><td>{new Date(entry.created_at).toLocaleString()}</td><td>{entry.name ?? entry.connection}</td>
+          <td><span class="history-mode mode-{entry.mode}">{modeLabel(entry.mode)}</span></td>
           <td>{labels[entry.status] ?? entry.status}</td><td class="history-sql">{@html highlight(entry.sql, search)}</td>
           <td><button class="secondary" onclick={() => onSelect(entry)}>打开为新标签</button></td></tr>
       {/each}</tbody>
