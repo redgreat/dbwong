@@ -182,3 +182,7 @@ Admin 脚本管理支持按账号或脚本名跨页搜索、分页查看版本�
 - 导出：按表或只读查询导出，可选列、表头和工作表名；区分当前页（表 50 行、查询 100 行）与完整筛选结果（最多 100000 行），截断经响应头和审计摘要明示。文本列以文本单元格写入，超过 15 位有效数字的小数降级为文本。
 - 权限与审计：导入要求测试环境与写档位；导出要求读档位。开始事件在接触目标库前写入，结果写入 `excel.import.*`/`excel.export.*` 及行数摘要，Admin 审计页新增摘要列。
 - 验收：Rust 单元测试覆盖工作表读写往返、数值降级、类型识别和表名规范化；`tests/smoke.py` 新增 M3 分支，覆盖 PostgreSQL 预览、事务导入、精度与重复主键回滚、跨页导出和拒绝路径。已在 PostgreSQL 18.4 隔离库通过全部冒烟（含 M3），MySQL 与 SQL Server 的导入导出待真库验收。
+
+### 2026-12-02 发布 v0.1.9 与客户端 0.1.6
+
+GitHub Release v0.1.9 触发 Actions 构建 GHCR 镜像 `ghcr.io/redgreat/dbwong:v0.1.9`，工作流成功。`client-v0.1.6` 触发 Windows 客户端工作流，MSI 构建、安装与 WebView2 冒烟通过后自动发布 `dbwong-client-windows-x64.msi`（sha256:6e8c914e…）。Excel 导入导出随本版交付，MySQL 与 SQL Server 的真库导入导出验收仍待完成。
