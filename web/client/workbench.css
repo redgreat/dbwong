@@ -33,6 +33,7 @@
 .tab-menu button:hover:not(:disabled){background:var(--soft)}
 .tab-menu button:disabled{opacity:.5}
 .tab-pin[aria-pressed=true]{color:var(--action);background:var(--soft)}
+.history-sql mark{background:var(--soft);color:inherit;border-radius:3px;padding:0 1px}
 
 /* Workbench surfaces use split panes and compact controls. */
 .client-shell .workbench { gap:0; grid-template-columns:minmax(180px,252px) minmax(0,1fr); }

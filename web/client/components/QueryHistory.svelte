@@ -16,6 +16,19 @@
   ));
   const labels = {cancelled:'已取消',pending:'待核查',ok:'成功',failed:'失败',timeout:'超时',denied:'已拒绝',cancel_unconfirmed:'取消待确认'};
 
+  const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (ch) => (
+    {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]
+  ));
+
+  // 仅用于当前已加载记录的关键字高亮，文本先转义再插入 mark。
+  function highlight(text, term) {
+    const safe = escapeHtml(text);
+    const needle = term.trim();
+    if (!needle) return safe;
+    const pattern = escapeHtml(needle).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return safe.replace(new RegExp(pattern, 'gi'), (match) => `<mark>${match}</mark>`);
+  }
+
   async function load(append = false) {
     if (loading) return;
     loading = true;
@@ -47,7 +60,7 @@
     <table aria-label="历史查询"><thead><tr><th>时间</th><th>连接</th><th>结果</th><th>SQL</th><th>操作</th></tr></thead>
       <tbody>{#each visible as entry (entry.id)}
         <tr><td>{new Date(entry.created_at).toLocaleString()}</td><td>{entry.name ?? entry.connection}</td>
-          <td>{labels[entry.status] ?? entry.status}</td><td class="history-sql">{entry.sql}</td>
+          <td>{labels[entry.status] ?? entry.status}</td><td class="history-sql">{@html highlight(entry.sql, search)}</td>
           <td><button class="secondary" onclick={() => onSelect(entry)}>打开为新标签</button></td></tr>
       {/each}</tbody>
     </table>
