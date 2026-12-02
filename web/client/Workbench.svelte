@@ -216,7 +216,7 @@
     const existing = tabs.find(tab => tab.connection.id === connection.id);
     if (existing && !force) { activeId = existing.id; return; }
     const id = ++nextTab;
-    tabs.push({id, connection, draft, title, cloud, mode:'read', historyOpen:false, transaction:null, result:null, resultSql:null, error:'', loading:true, running:false, capabilities:null, object});
+    tabs.push({id, connection, draft, title, cloud, pinned:false, mode:'read', historyOpen:false, transaction:null, result:null, resultSql:null, error:'', loading:true, running:false, capabilities:null, object});
     const tab = tabs[tabs.length - 1];
     activeId = id;
     try { tab.capabilities = await api('/api/connections/capabilities', {connection:connection.id}); }
@@ -246,7 +246,7 @@
 
   function close(id) {
     const index = tabs.findIndex(tab => tab.id === id);
-    if (index < 0 || tabs[index].running || tabs[index].transaction) return;
+    if (index < 0 || tabs[index].running || tabs[index].transaction || tabs[index].pinned) return;
     const tab = tabs[index];
     closedTabs = [{connectionId:tab.connection.id,draft:tab.draft,title:tab.title,cloud:$state.snapshot(tab.cloud),
       object:tab.object?.loading ? null : $state.snapshot(tab.object)}, ...closedTabs].slice(0,10);
@@ -261,25 +261,36 @@
     tabMenu = { x: event.clientX, y: event.clientY, id: tab.id };
   }
   function closeTabMenu() { tabMenu = null; }
+  function togglePin(tab) {
+    tab.pinned = !tab.pinned;
+    if (tab.pinned) {
+      const index = tabs.indexOf(tab);
+      if (index > 0) {
+        tabs.splice(index, 1);
+        tabs.unshift(tab);
+      }
+    }
+    closeTabMenu();
+  }
   function duplicateTab(tab) {
     open(tab.connection, true, tab.draft, tab.object ? $state.snapshot(tab.object) : null,
       tab.title, tab.cloud ? $state.snapshot(tab.cloud) : null);
     closeTabMenu();
   }
   function closeOtherTabs(id) {
-    for (const tab of [...tabs]) if (tab.id !== id) close(tab.id);
+    for (const tab of [...tabs]) if (tab.id !== id && !tab.pinned) close(tab.id);
     closeTabMenu();
   }
   function closeSideTabs(id, side) {
     const index = tabs.findIndex((tab) => tab.id === id);
     if (index < 0) return;
     for (const tab of tabs.slice(side === 'left' ? 0 : index + 1, side === 'left' ? index : tabs.length)) {
-      close(tab.id);
+      if (!tab.pinned) close(tab.id);
     }
     closeTabMenu();
   }
   function closeAllTabs() {
-    for (const tab of [...tabs]) close(tab.id);
+    for (const tab of [...tabs]) if (!tab.pinned) close(tab.id);
     closeTabMenu();
   }
 
@@ -412,7 +423,9 @@
             ondragend={dragEnd}>
             <button class="secondary" aria-pressed={tab.id === activeId} onclick={() => {activeId=tab.id}}> {tab.title || tab.connection.name} · {environment(tab.connection.environment)} · {tab.id}</button>
             <button class="secondary" aria-label={'重命名标签 ' + tab.id} onclick={() => { renameId=tab.id; renameTitle=tab.title; }}>✎</button>
-            <button class="secondary" disabled={tab.running || !!tab.transaction} aria-label={'关闭标签 ' + tab.id} onclick={() => close(tab.id)}>×</button>
+            <button class="secondary tab-pin" aria-pressed={!!tab.pinned} title={tab.pinned ? '取消置顶' : '置顶标签'}
+              aria-label={(tab.pinned ? '取消置顶 ' : '置顶 ') + tab.id} onclick={() => togglePin(tab)}>{tab.pinned ? '★' : '☆'}</button>
+            <button class="secondary" disabled={tab.running || !!tab.transaction || tab.pinned} aria-label={'关闭标签 ' + tab.id} onclick={() => close(tab.id)}>×</button>
           </div>
         {/each}
       </div>
@@ -430,6 +443,7 @@
         {#if tab}
           <div class="tab-menu" style="left:{tabMenu.x}px;top:{tabMenu.y}px" onclick={(event) => event.stopPropagation()}>
             <button type="button" onclick={() => { renameId = tab.id; renameTitle = tab.title; closeTabMenu(); }}>重命名标签</button>
+            <button type="button" onclick={() => togglePin(tab)}>{tab.pinned ? '取消置顶' : '置顶标签'}</button>
             <button type="button" onclick={() => duplicateTab(tab)}>复制标签</button>
             <button type="button" disabled={tab.running || !!tab.transaction} onclick={() => { close(tab.id); closeTabMenu(); }}>关闭标签</button>
             <button type="button" disabled={tabs.length < 2} onclick={() => closeOtherTabs(tab.id)}>关闭其他标签</button>
