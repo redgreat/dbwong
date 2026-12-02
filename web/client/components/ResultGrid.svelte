@@ -1,5 +1,5 @@
 <script>
-  import { loadColumnWidths, saveColumnWidths } from '../gridDensity.js';
+  import { loadColumnWidths, loadFreezeFirstColumn, saveColumnWidths, saveFreezeFirstColumn } from '../gridDensity.js';
 
   let { result, density = 'standard', username = '' } = $props();
   let copied = $state(false);
@@ -8,6 +8,11 @@
   let ascending = $state(true);
   let hidden = $state([]);
   let widths = $state(loadColumnWidths(username));
+  let freeze = $state(loadFreezeFirstColumn(username));
+  function toggleFreeze(event) {
+    freeze = event.currentTarget.checked;
+    saveFreezeFirstColumn(username, freeze);
+  }
   let resize = $state(null);
   const columns = $derived((result?.columns ?? []).flatMap((name,index) => hidden.includes(index) ? [] : [{name,index}]));
   const columnStyle = (index) => {
@@ -90,6 +95,7 @@
       {#if search || hidden.length || sortColumn >= 0}
         <button class="secondary" onclick={resetView}>重置视图</button>
       {/if}
+      <label class="result-freeze"><input type="checkbox" checked={freeze} onchange={toggleFreeze}>冻结首列</label>
       <button class="secondary" type="button" onclick={resetWidths}>重置列宽</button>
       <button class="secondary" onclick={copy}>{copied ? '已复制' : '复制当前结果'}</button>
     </div>{/if}
@@ -97,7 +103,7 @@
   {#if result.columns.length}
     {#if search.trim()}<p>显示 {visible.length} / {result.rows.length} 行预览</p>{/if}
     <div class="table-scroll">
-      <table aria-label="查询结果" class:grid-compact={density === 'compact'}>
+      <table aria-label="查询结果" class:grid-compact={density === 'compact'} class:grid-freeze-first={freeze}>
         <thead><tr>{#each columns as {name:heading,index} (index)}<th scope="col" title={result.types?.[index]} style={columnStyle(index)}
             aria-sort={index === sortColumn ? (ascending ? 'ascending' : 'descending') : undefined}>
           <button class="secondary result-sort" onclick={() => sort(index)}>{heading}{index === sortColumn ? (ascending ? ' ↑' : ' ↓') : ''}</button>

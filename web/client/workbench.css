@@ -23,6 +23,9 @@
 .table-data-cell{max-width:240px;overflow:hidden;text-overflow:ellipsis}
 .table-scroll th{position:relative}
 .table-scroll table.grid-compact th,.table-scroll table.grid-compact td{padding:2px 6px;font-size:12px}
+.table-scroll table.grid-freeze-first th:first-child,.table-scroll table.grid-freeze-first td:first-child{position:sticky;left:0;z-index:2;background:var(--surface)}
+.result-freeze{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.result-freeze input{width:auto;min-height:0}
 .result-resizer{position:absolute;right:0;top:0;bottom:0;width:5px;cursor:col-resize;border-inline-end:1px solid transparent}
 .result-resizer:hover,.result-resizer.active{border-inline-end-color:var(--ink)}
 .tab-menu{position:fixed;z-index:30;display:grid;gap:2px;min-width:150px;padding:5px;background:var(--surface);border:1px solid var(--line);border-radius:9px;box-shadow:0 10px 30px #0004}

@@ -23,6 +23,24 @@ export function saveGridDensity(username, mode) {
   } catch {}
 }
 
+const freezeKey = (username) => `dbwong-grid-freeze:${username}`;
+
+export function loadFreezeFirstColumn(username) {
+  if (!username) return false;
+  try {
+    return localStorage.getItem(freezeKey(username)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveFreezeFirstColumn(username, value) {
+  if (!username) return;
+  try {
+    localStorage.setItem(freezeKey(username), value ? '1' : '0');
+  } catch {}
+}
+
 export function loadColumnWidths(username) {
   if (!username) return {};
   try {
