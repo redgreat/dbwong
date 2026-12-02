@@ -255,6 +255,34 @@
     if (id === activeId) activeId = tabs[Math.max(0,index - 1)]?.id ?? null;
   }
 
+  let tabMenu = $state(null);
+  function openTabMenu(event, tab) {
+    event.preventDefault();
+    tabMenu = { x: event.clientX, y: event.clientY, id: tab.id };
+  }
+  function closeTabMenu() { tabMenu = null; }
+  function duplicateTab(tab) {
+    open(tab.connection, true, tab.draft, tab.object ? $state.snapshot(tab.object) : null,
+      tab.title, tab.cloud ? $state.snapshot(tab.cloud) : null);
+    closeTabMenu();
+  }
+  function closeOtherTabs(id) {
+    for (const tab of [...tabs]) if (tab.id !== id) close(tab.id);
+    closeTabMenu();
+  }
+  function closeSideTabs(id, side) {
+    const index = tabs.findIndex((tab) => tab.id === id);
+    if (index < 0) return;
+    for (const tab of tabs.slice(side === 'left' ? 0 : index + 1, side === 'left' ? index : tabs.length)) {
+      close(tab.id);
+    }
+    closeTabMenu();
+  }
+  function closeAllTabs() {
+    for (const tab of [...tabs]) close(tab.id);
+    closeTabMenu();
+  }
+
   async function inspect(tab, schema, object) {
     const target = {schema, object, columns:[], indexes:[], loading:true, error:''};
     tab.object = target;
@@ -316,6 +344,7 @@
   }
 </script>
 
+<svelte:window onclick={closeTabMenu} />
 <div class="workbench" class:sidebar-hidden={!sidebarOpen && !!active} class:history-visible={!!active?.historyOpen}>
   <section class="workbench-connections" aria-label="连接与对象" hidden={!sidebarOpen && !!active}>
     <div class="panel-heading"><h2>数据库连接</h2><button class="secondary" disabled={refreshing} onclick={refreshPage}>刷新</button></div>
@@ -373,6 +402,7 @@
       <div class="workbench-tabs" aria-label="SQL 标签">
         {#each tabs as tab (tab.id)}
           <div class="workbench-tab" draggable="true"
+            oncontextmenu={(event) => openTabMenu(event, tab)}
             class:dragging={dragId === tab.id}
             class:drop-before={dropId === tab.id && !dropAfter}
             class:drop-after={dropId === tab.id && dropAfter}
@@ -393,6 +423,20 @@
             <input aria-label="SQL 标签名称" placeholder="留空使用连接名称" maxlength="80" bind:value={renameTitle}>
             <button>保存名称</button><button class="secondary" type="button" onclick={() => {renameId=null;}}>取消</button>
           </form>
+        {/if}
+      {/if}
+      {#if tabMenu}
+        {@const tab = tabs.find(item => item.id === tabMenu.id)}
+        {#if tab}
+          <div class="tab-menu" style="left:{tabMenu.x}px;top:{tabMenu.y}px" onclick={(event) => event.stopPropagation()}>
+            <button type="button" onclick={() => { renameId = tab.id; renameTitle = tab.title; closeTabMenu(); }}>重命名标签</button>
+            <button type="button" onclick={() => duplicateTab(tab)}>复制标签</button>
+            <button type="button" disabled={tab.running || !!tab.transaction} onclick={() => { close(tab.id); closeTabMenu(); }}>关闭标签</button>
+            <button type="button" disabled={tabs.length < 2} onclick={() => closeOtherTabs(tab.id)}>关闭其他标签</button>
+            <button type="button" disabled={tabs.findIndex(item => item.id === tab.id) === 0} onclick={() => closeSideTabs(tab.id, 'left')}>关闭左侧标签</button>
+            <button type="button" disabled={tabs.findIndex(item => item.id === tab.id) === tabs.length - 1} onclick={() => closeSideTabs(tab.id, 'right')}>关闭右侧标签</button>
+            <button type="button" disabled={tabs.length < 2} onclick={closeAllTabs}>关闭全部标签</button>
+          </div>
         {/if}
       {/if}
       <div class="workspace-target">{active.connection.name} · {active.connection.engine} · {environment(active.connection.environment)}{#if active.object} · {active.object.schema}.{active.object.object}{/if}</div>
