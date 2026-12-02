@@ -65,7 +65,7 @@
 .object-actions { display:grid; padding-inline-start:8px; }
 
 .connection-filters,.query-history-filters { display:grid; gap:6px; }
-.connection-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.connection-filters { grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); }
 .history-toggle { display:flex; gap:6px; align-items:center; }
 .history-toggle input { width:auto; min-height:0; }
 .result-tools { flex-wrap:wrap; }

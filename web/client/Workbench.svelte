@@ -3,6 +3,7 @@
   import { environment } from '../shared/display.js';
   import { api } from '../shared/api.js';
   import { clientSurface } from './clientBus.js';
+  import { CONNECTION_SORTS, loadConnectionSort, saveConnectionSort, sortConnections } from './connectionSort.js';
   import Modal from '../shared/components/Modal.svelte';
   import ObjectTree from './components/ObjectTree.svelte';
   import SqlEditor from './components/SqlEditor.svelte';
@@ -143,10 +144,18 @@
     favorites = favorites.includes(id) ? favorites.filter(item => item !== id) : [...favorites,id];
     try { localStorage.setItem(favoriteKey, JSON.stringify(favorites)); } catch {}
   }
-  const connections = $derived(data.connections.filter(row =>
-    (!engineFilter || row.engine === engineFilter) && (!environmentFilter || row.environment === environmentFilter) &&
-    [row.name, row.engine, environment(row.environment)].some(value => value.toLowerCase().includes(search.trim().toLowerCase()))
-  ).sort((a,b) => Number(favorites.includes(b.id)) - Number(favorites.includes(a.id))));
+  let sortMode = $state(loadConnectionSort(username));
+  function changeSort(event) {
+    sortMode = event.currentTarget.value;
+    saveConnectionSort(username, sortMode);
+  }
+  const connections = $derived(sortConnections(
+    data.connections.filter(row =>
+      (!engineFilter || row.engine === engineFilter) && (!environmentFilter || row.environment === environmentFilter) &&
+      [row.name, row.engine, environment(row.environment)].some(value => value.toLowerCase().includes(search.trim().toLowerCase()))
+    ),
+    sortMode, favorites,
+  ));
 
   async function open(connection, force = false, draft = '', object = null, title = '', cloud = null) {
     const existing = tabs.find(tab => tab.connection.id === connection.id);
@@ -262,6 +271,9 @@
       </select>
       <select aria-label="按环境筛选连接" bind:value={environmentFilter}>
         <option value="">全部环境</option><option value="test">测试</option><option value="production">生产</option>
+      </select>
+      <select aria-label="连接排序" value={sortMode} onchange={changeSort}>
+        {#each CONNECTION_SORTS as sort (sort.value)}<option value={sort.value}>{sort.label}</option>{/each}
       </select>
     </div>
     <div class="connection-tree">
