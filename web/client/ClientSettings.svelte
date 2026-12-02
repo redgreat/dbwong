@@ -1,5 +1,6 @@
 <script>
-  let { dark, toggleTheme, sidebarOpen, toggleSidebar } = $props();
+  import ToolbarSettings from './ToolbarSettings.svelte';
+  let { dark, toggleTheme, sidebarOpen, toggleSidebar, toolbar, onToolbarChange } = $props();
   const desktop = typeof window.ipc?.postMessage === 'function';
 </script>
 
@@ -19,6 +20,8 @@
         <button class="secondary" onclick={() => window.ipc.postMessage('open-client-settings')}>客户端设置</button>
       </div>
     {/if}
+    <h2>顶栏工具</h2>
+    <ToolbarSettings {toolbar} {onToolbarChange} />
   </div>
 </section>
 

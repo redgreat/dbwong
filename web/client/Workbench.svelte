@@ -1,6 +1,8 @@
 <script>
+  import { onMount } from 'svelte';
   import { environment } from '../shared/display.js';
   import { api } from '../shared/api.js';
+  import { clientSurface } from './clientBus.js';
   import Modal from '../shared/components/Modal.svelte';
   import ObjectTree from './components/ObjectTree.svelte';
   import SqlEditor from './components/SqlEditor.svelte';
@@ -88,6 +90,47 @@
     void open(connection,true,entry.sql);
   }
   const active = $derived(tabs.find(tab => tab.id === activeId));
+
+  $effect(() => {
+    clientSurface.set({
+      connection: active?.connection
+        ? `${active.connection.name} · ${environment(active.connection.environment)}`
+        : '',
+      canQuery: !!active?.capabilities?.query,
+      excel: !!active?.capabilities?.excel,
+    });
+  });
+
+  onMount(() => {
+    const handlers = {
+      'dbwong-toolbar:new-query': () => {
+        if (!active?.connection) { report('请先在左侧选择一个连接。', true); return; }
+        open(active.connection, true);
+      },
+      'dbwong-toolbar:excel-import': () => {
+        if (!active?.capabilities?.excel) { report('当前连接不支持 Excel 导入。', true); return; }
+        excel = {kind: 'import'};
+      },
+      'dbwong-toolbar:excel-export': () => {
+        if (!active?.capabilities?.excel) { report('当前连接不支持 Excel 导出。', true); return; }
+        if (active.object?.object) {
+          excel = {kind: 'export', mode: 'table', schema: active.object.schema, table: active.object.object};
+        } else if (active.resultSql && active.result && !active.result.results) {
+          excel = {kind: 'export', mode: 'query', sql: active.resultSql, columns: active.result.columns, types: active.result.types};
+        } else {
+          report('请先选择一个表或执行一条查询。', true);
+        }
+      },
+      'dbwong-toolbar:history': () => {
+        if (!active) { report('请先在左侧选择一个连接。', true); return; }
+        active.historyOpen = !active.historyOpen;
+      },
+    };
+    for (const [type, handler] of Object.entries(handlers)) window.addEventListener(type, handler);
+    return () => {
+      for (const [type, handler] of Object.entries(handlers)) window.removeEventListener(type, handler);
+    };
+  });
   const favoriteKey = $derived('dbwong-favorites:' + username);
   let favorites = $state([]);
   $effect(() => {
