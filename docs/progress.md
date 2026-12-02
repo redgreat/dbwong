@@ -238,3 +238,7 @@ GitHub Release v0.1.9 触发 Actions 构建 GHCR 镜像 `ghcr.io/redgreat/dbwong
 再接入 dbx 的网格细节：结果区支持按列筛选（作用于已加载预览行，可叠加全局搜索与排序）、表数据支持列显隐并按表记忆（`dbwong-table-columns:<账号>:<连接>:<schema>.<表>`）、对象树加载失败可直接重试。
 
 再接入 dbx 的结构变更能力：结构变更 SQL 支持修改字段类型（按方言生成 `ALTER COLUMN TYPE` / `MODIFY COLUMN`）和删除索引，并可一键复制 SQL；查询历史增加执行模式徽章（只读/读写/DDL）。
+
+### 2026-12-02 发布 v0.1.10 与客户端 0.1.7
+
+GitHub Release v0.1.10 触发 Actions 构建 GHCR 镜像 `ghcr.io/redgreat/dbwong:v0.1.10`；`client-v0.1.7` 构建并通过安装与 WebView2 冒烟后发布 `dbwong-client-windows-x64.msi`（sha256:e821869b…）。本版交付上述客户端外壳、侧栏、对象树、结果区与结构变更增强；服务端接口未变。
