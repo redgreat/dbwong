@@ -1,5 +1,5 @@
 header{position:sticky;top:0;z-index:2;height:var(--bar);display:flex;align-items:center;gap:14px;padding:0 24px;background:color-mix(in srgb,var(--surface) 92%,transparent);border-bottom:1px solid var(--line);backdrop-filter:blur(12px)}
-header strong{display:flex;align-items:center;gap:9px;margin-right:auto;font-size:16px}
+header strong{display:flex;align-items:center;gap:9px;margin-right:auto;font-size:14px}
 .mark{display:grid;place-items:center;width:28px;height:28px;border-radius:7px;background:var(--action);color:var(--action-text)}
 header a{color:var(--muted);white-space:nowrap}
 header a[aria-current],header a:hover{color:var(--ink)}
@@ -29,7 +29,7 @@ aside button[aria-pressed=true]{color:var(--ink);background:var(--soft);border-c
 .admin-active footer{margin-left:var(--rail)}
 .signin main{min-height:0;flex:1;padding-bottom:36px}
 @media(max-width:760px){.admin-active main{width:100%;margin-left:0}.admin-active footer{margin-left:0}.app-shell aside{margin:12px 14px 0}}
-aside button{font-size:16px}
+aside button{font-size:13px}
 .app-shell footer,.admin-active footer{justify-content:center;margin-left:0;text-align:center}
 .admin-active footer{margin-left:var(--rail)}
 .icon-button{display:grid;place-items:center;width:36px;padding:7px}

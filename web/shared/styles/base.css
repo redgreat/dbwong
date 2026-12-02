@@ -1,25 +1,33 @@
-:root{font:14px/1.55 Inter,system-ui,"Microsoft YaHei",sans-serif;color-scheme:light;--page:#fafafa;--surface:#fff;--ink:#18181b;--muted:#62626b;--line:#e4e4e7;--soft:#f4f4f5;--action:#18181b;--action-text:white;--rail:224px;--bar:60px}
+:root{
+  /* 与桌面客户端（WebView2 外壳与客户端设置窗口）保持同一套系统字体与紧凑字号。 */
+  --font-sans:system-ui,-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --font-mono:ui-monospace,"Cascadia Mono",Consolas,"Microsoft YaHei",monospace;
+  --font-heading:var(--font-sans);
+  font:13px/1.5 var(--font-sans);
+  color-scheme:light;
+  --page:#fafafa;--surface:#fff;--ink:#18181b;--muted:#62626b;--line:#e4e4e7;--soft:#f4f4f5;--action:#18181b;--action-text:white;--rail:224px;--bar:60px
+}
 :root[data-theme=dark]{color-scheme:dark;--page:#101012;--surface:#18181b;--ink:#fafafa;--muted:#a1a1aa;--line:#36363c;--soft:#27272a;--action:#fafafa;--action-text:#18181b}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--page);color:var(--ink);min-height:100vh}
 a{color:inherit;text-decoration:none}
 h1,h2,p{margin:0}
-h1{font-size:26px;letter-spacing:-.035em}
-h2{font-size:16px}
+h1{font-size:20px;letter-spacing:-.03em}
+h2{font-size:15px}
 #message{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:14px}
 #message:empty{display:none}
-section,form{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px;min-width:0;box-shadow:0 1px 2px #00000008}
+section,form{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0;box-shadow:0 1px 2px #00000008}
 form{display:grid;gap:12px;align-content:start}
 label{display:grid;gap:5px;font-weight:500}
-input,select,button{min-height:36px;padding:6px 10px;font:inherit;border:1px solid var(--line);border-radius:7px}
+input,select,button{min-height:32px;padding:5px 9px;font:inherit;border:1px solid var(--line);border-radius:7px}
 input,select{min-width:0;width:100%;background:var(--surface);color:var(--ink)}
 button{background:var(--action);color:var(--action-text);font-weight:550;cursor:pointer}
 button:hover:not(:disabled){opacity:.82}
 button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:2px solid var(--muted);outline-offset:2px}
 .panel-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
-.secondary{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:5px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}
+.secondary{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:4px 9px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}
 .secondary:hover{background:var(--soft)}
 .row-actions{display:flex;gap:6px;flex-wrap:wrap}
 .destructive{color:#b42318}
