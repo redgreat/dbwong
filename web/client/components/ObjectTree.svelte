@@ -1,6 +1,7 @@
 <script>
   import { tick, untrack } from 'svelte';
   import { api } from '../../shared/api.js';
+  import { loadVisibleNamespaces, saveVisibleNamespaces } from '../visibleNamespaces.js';
 
   let { connection, onObject, onQuery, onCopy, activeObject, canBrowse } = $props();
   let schemas = $state(null);
@@ -9,7 +10,14 @@
   let loading = $state(false);
   let filter = $state('');
   let objectMenu = $state(null);
+  let filterOpen = $state(false);
+  let visible = $state(loadVisibleNamespaces(connection.id));
   let tree = $state();
+
+  const names = $derived((schemas ?? []).map(([name]) => name));
+  const shown = $derived(visible ? names.filter((name) => visible.has(name)) : names);
+  const summary = $derived(visible ? `${visible.size}/${names.length}` : '');
+
   function groups(objects) {
     const needle = filter.trim().toLowerCase();
     const found = new Map();
@@ -54,10 +62,37 @@
     else void expand(schema);
   }
 
+  function collapseAll() {
+    expanded = {};
+    objectMenu = null;
+  }
+
+  function toggleVisible(schema) {
+    const next = new Set(visible ?? names);
+    if (next.has(schema)) next.delete(schema);
+    else next.add(schema);
+    visible = next.size === names.length ? null : next;
+    saveVisibleNamespaces(connection.id, visible);
+  }
+
+  function selectAll() {
+    visible = null;
+    saveVisibleNamespaces(connection.id, null);
+  }
+
+  function clearAll() {
+    visible = new Set();
+    saveVisibleNamespaces(connection.id, visible);
+  }
+
   async function locate() {
     if (!activeObject) return;
     const {schema,object} = activeObject;
     filter = '';
+    if (visible && !visible.has(schema)) {
+      visible = new Set([...visible, schema]);
+      saveVisibleNamespaces(connection.id, visible);
+    }
     if (!expanded[':' + schema] || expanded[':' + schema].error) await expand(schema);
     if (activeObject?.schema !== schema || activeObject?.object !== object) return;
     await tick();
@@ -69,13 +104,34 @@
 
 {#if canBrowse}
   <div class="object-tree" bind:this={tree}>
-    <button class="secondary" disabled={loading} onclick={load}>{schemas ? '刷新对象' : '展开对象'}</button>
-    {#if activeObject}<button class="secondary" disabled={loading || expanded[':' + activeObject.schema]?.loading} onclick={locate}>定位当前对象</button>{/if}
+    <div class="object-tools">
+      <button class="secondary" disabled={loading} onclick={load}>{schemas ? '刷新对象' : '展开对象'}</button>
+      {#if activeObject}<button class="secondary" disabled={loading || expanded[':' + activeObject.schema]?.loading} onclick={locate}>定位当前对象</button>{/if}
+      {#if names.length}
+        <button class="secondary" aria-expanded={filterOpen} onclick={() => { filterOpen = !filterOpen; }}>可见范围 {summary}</button>
+        <button class="secondary" disabled={!Object.keys(expanded).length} onclick={collapseAll}>全部折叠</button>
+      {/if}
+    </div>
+    {#if filterOpen && names.length}
+      <div class="object-visible">
+        <div class="object-visible-head">
+          <span>显示命名空间</span>
+          <button class="secondary" type="button" onclick={selectAll}>全选</button>
+          <button class="secondary" type="button" onclick={clearAll}>清空</button>
+        </div>
+        <div class="object-visible-list">
+          {#each names as schema (schema)}
+            <label><input type="checkbox" checked={!visible || visible.has(schema)} onchange={() => toggleVisible(schema)}>{schema}</label>
+          {/each}
+        </div>
+      </div>
+    {/if}
     {#if schemas?.length}<input aria-label="筛选已展开的对象" placeholder="筛选已展开的对象" bind:value={filter}>{/if}
     {#if loading}<p role="status">正在加载对象…</p>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
     {#if schemas?.length === 0}<p>没有可浏览的命名空间。</p>{/if}
-    {#each schemas ?? [] as [schema] (schema)}
+    {#if visible && !shown.length}<p>当前筛选未显示任何命名空间。</p>{/if}
+    {#each shown as schema (schema)}
       <div>
         <button class="secondary" aria-expanded={!!expanded[':' + schema]} onclick={() => toggle(schema)}>{schema}</button>
         {#if expanded[':' + schema]}
