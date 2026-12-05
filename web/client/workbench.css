@@ -28,6 +28,19 @@
 .result-freeze input{width:auto;min-height:0}
 .result-column-filters{display:grid;gap:4px;padding:4px}
 .result-column-filters input{width:100%;min-height:28px;padding:3px 7px}
+.result-inspect{min-height:0;padding:0 4px;font-size:12px}
+.result-view{display:inline-flex;gap:4px}
+.row-inspector{display:grid;gap:8px;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--surface);min-width:0}
+.row-inspector h3{margin:0;font-size:14px}
+.row-inspector-fields{display:grid;grid-template-columns:minmax(120px,max-content) minmax(0,1fr);gap:4px 12px;margin:0}
+.row-inspector-fields dt{color:var(--muted);overflow-wrap:anywhere}
+.row-inspector-fields dt small{display:block;font-size:11px}
+.row-inspector-fields dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:8em;overflow:auto}
+.result-chart{display:grid;gap:8px;min-width:0}
+.result-chart svg{width:100%;height:auto;max-height:340px}
+.result-chart text{fill:var(--text)}
+.chart-grid{stroke:var(--line)}
+.chart-axis{stroke:var(--muted)}
 .result-resizer{position:absolute;right:0;top:0;bottom:0;width:5px;cursor:col-resize;border-inline-end:1px solid transparent}
 .result-resizer:hover,.result-resizer.active{border-inline-end-color:var(--ink)}
 .tab-menu{position:fixed;z-index:30;display:grid;gap:2px;min-width:150px;padding:5px;background:var(--surface);border:1px solid var(--line);border-radius:9px;box-shadow:0 10px 30px #0004}
@@ -178,3 +191,5 @@ td .cell-dirty{color:#b45309;font-weight:600}
 .result-columns summary { cursor:pointer; }
 .result-columns label { display:flex; gap:6px; align-items:center; white-space:nowrap; }
 .result-columns input { width:auto; min-height:0; }
+.row-inspector-refs{justify-items:start}
+.row-inspector-refs button{text-align:left;max-width:100%;overflow-wrap:anywhere}

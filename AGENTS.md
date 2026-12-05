@@ -50,6 +50,7 @@
 | SQL Server | crates/dbx-core/src/query/sqlserver_agent_batch.rs:20，batch_results | 多结果集与批次错误传播 |
 | 外部 MCP 范围辨认 | crates/dbx-mcp/src/http.rs、packages/mcp-server | 属于上游独立分发路径，本项目只取内部工具思想 |
 
+DBFlux（相邻仓库 dbflux，提交 7fdcde19，只读）：docs/RESULTS.md 的 Row inspector 与 Copy as Query，docs/CHARTS.md 的图表类型与轴推断，docs/SCHEMA_BROWSER.md 的对象树，docs/AUDIT.md 的审计字段（不采用其指纹化语句的做法）。
 racewong/app/src/ui.rs:2973、3010、3104 分别定位顶栏、状态栏与日志区；app/src/style.rs 的 Palette 定义语义颜色。db_mcp_server/docker-compose.yml:2、12、17 提供镜像服务、挂载及健康检查参考。其他参考位置见架构文档。
 
 账号授权和来源管理参考相邻仓库 `db_mcp_server/src/admin/routes/permissions.py` 与 `db_mcp_server/src/admin/routes/whitelist.py` 的主体和目标分离方式。dbwong 由账号持有来源规则，MCP 授权以账号、目标连接和固定工具为范围，服务端同时校验连接授权和来源地址。

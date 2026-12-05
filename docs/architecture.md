@@ -54,7 +54,7 @@ DBA 保存脚本生成版本，选测试库执行；服务端记录版本、摘�
 | --- | --- |
 | dbx：README.zh-CN.md 的查询编辑器、数据网格、导入导出，crates/dbx-formats/src/xlsx_export.rs | 作为 DBA 工作台功能基线，保留 SQL 和 XLSX 主路径 |
 | db_mcp_server：docker-compose.yml、README.md 的连接级权限模型、src/security、src/mcp | 沿用部署和集中凭据思路，保留公司既有外部 AI 接入服务的独立部署边界 |
-| dbflux：crates/dbflux_core、dbflux_driver_mysql、dbflux_driver_postgres、dbflux_audit | 借鉴驱动和审计分工，首期单服务部署 |
+| dbflux：crates/dbflux_core、dbflux_driver_mysql、dbflux_driver_postgres、dbflux_audit；docs/RESULTS.md、CHARTS.md、SCHEMA_BROWSER.md | 借鉴驱动和审计分工，首期单服务部署；结果行详情、复制为 DML、图表与对象结构交互在浏览器端重新实现（见 [系统功能说明](system-features.md)） |
 | Rustable：src/query_library.rs、src/query_history.rs、src/review_sql.rs | 参考个人脚本、历史和执行前审阅交互，持久化移到服务端 |
 
 ## 工作台与独立 Admin

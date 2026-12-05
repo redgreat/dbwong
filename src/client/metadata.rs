@@ -28,6 +28,20 @@ pub enum Request {
         schema: String,
         object: String,
     },
+    ForeignKeys {
+        connection: String,
+        schema: String,
+        object: String,
+    },
+    Routines {
+        connection: String,
+        schema: String,
+    },
+    RoutineDefinition {
+        connection: String,
+        schema: String,
+        object: String,
+    },
     Search {
         connection: String,
         term: String,
@@ -44,10 +58,13 @@ pub async fn browse(
     let valid = |name: &str| !name.is_empty() && name.len() <= 512 && !name.contains('\0');
     let valid_term = |term: &str| term.trim().len() >= 1 && term.len() <= 200 && !term.contains('\0');
     match &input {
-        Request::Objects { schema, .. } if !valid(schema) => {
+        Request::Objects { schema, .. } | Request::Routines { schema, .. } if !valid(schema) => {
             return Err(crate::Error(axum::http::StatusCode::BAD_REQUEST));
         }
-        Request::Columns { schema, object, .. } | Request::Indexes { schema, object, .. }
+        Request::Columns { schema, object, .. }
+        | Request::Indexes { schema, object, .. }
+        | Request::ForeignKeys { schema, object, .. }
+        | Request::RoutineDefinition { schema, object, .. }
             if !valid(schema) || !valid(object) =>
         {
             return Err(crate::Error(axum::http::StatusCode::BAD_REQUEST));
@@ -62,6 +79,9 @@ pub async fn browse(
         | Request::Objects { connection, .. }
         | Request::Columns { connection, .. }
         | Request::Indexes { connection, .. }
+        | Request::ForeignKeys { connection, .. }
+        | Request::Routines { connection, .. }
+        | Request::RoutineDefinition { connection, .. }
         | Request::Search { connection, .. } => connection,
     };
     let db = app.db().await?;
@@ -100,6 +120,16 @@ pub async fn browse(
                       WHERE t.constraint_type='PRIMARY KEY' AND k.table_schema=c.table_schema AND k.table_name=c.table_name AND k.column_name=c.column_name) AS primary_key
              FROM information_schema.columns c WHERE c.table_schema=$1 AND c.table_name=$2 ORDER BY c.ordinal_position",
             &[&schema,&object], None).await,
+        Request::Routines { connection, schema } => query::execute(app, peer, headers, connection,
+            "SELECT p.proname,CASE p.prokind WHEN 'p' THEN 'PROCEDURE' ELSE 'FUNCTION' END
+             FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+             WHERE n.nspname=$1 AND p.prokind IN ('f','p') ORDER BY p.proname,2",
+            &[&schema], None).await,
+        Request::RoutineDefinition { connection, schema, object } => query::execute(app, peer, headers, connection,
+            "SELECT pg_catalog.pg_get_functiondef(p.oid)
+             FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+             WHERE n.nspname=$1 AND p.proname=$2 AND p.prokind IN ('f','p') ORDER BY p.oid::text",
+            &[&schema,&object], None).await,
         Request::Search { connection, term } => query::execute(app, peer, headers, connection,
             "SELECT table_schema,table_name,table_type FROM information_schema.tables
              WHERE table_schema NOT IN ('pg_catalog','information_schema')
@@ -111,6 +141,18 @@ pub async fn browse(
               WHERE i.schemaname=$1 AND i.tablename=$2 AND EXISTS (
                 SELECT 1 FROM information_schema.tables t WHERE t.table_schema=$1 AND t.table_name=$2)
               ORDER BY i.indexname", &[&schema,&object], None).await,
+        Request::ForeignKeys { connection, schema, object } => query::execute(app, peer, headers, connection,
+            "SELECT con.conname,att.attname,fn.nspname,fc.relname,fatt.attname
+             FROM pg_catalog.pg_constraint con
+             JOIN pg_catalog.pg_class c ON c.oid=con.conrelid
+             JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+             JOIN pg_catalog.pg_class fc ON fc.oid=con.confrelid
+             JOIN pg_catalog.pg_namespace fn ON fn.oid=fc.relnamespace
+             CROSS JOIN LATERAL unnest(con.conkey,con.confkey) WITH ORDINALITY AS k(attnum,fattnum,ord)
+             JOIN pg_catalog.pg_attribute att ON att.attrelid=con.conrelid AND att.attnum=k.attnum
+             JOIN pg_catalog.pg_attribute fatt ON fatt.attrelid=con.confrelid AND fatt.attnum=k.fattnum
+             WHERE con.contype='f' AND n.nspname=$1 AND c.relname=$2
+             ORDER BY con.conname,k.ord", &[&schema,&object], None).await,
     }
 }
 
@@ -176,6 +218,51 @@ fn other_sql(input: &Request, engine: &str) -> String {
                     JOIN sys.index_columns k ON k.object_id=i.object_id AND k.index_id=i.index_id
                     JOIN sys.columns c ON c.object_id=k.object_id AND c.column_id=k.column_id
                     WHERE s.name={schema} AND o.name={object} ORDER BY i.name,k.index_column_id")
+            }
+        }
+        Request::Routines { schema, .. } => {
+            let schema = literal(schema, engine);
+            if engine == "mysql" {
+                format!("SELECT ROUTINE_NAME,ROUTINE_TYPE FROM INFORMATION_SCHEMA.ROUTINES
+                    WHERE ROUTINE_SCHEMA={schema} ORDER BY ROUTINE_NAME,ROUTINE_TYPE")
+            } else {
+                format!("SELECT o.name,CASE o.type WHEN 'P' THEN 'PROCEDURE' ELSE 'FUNCTION' END
+                    FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id
+                    WHERE s.name={schema} AND o.type IN ('P','FN','IF','TF') ORDER BY o.name")
+            }
+        }
+        Request::RoutineDefinition { schema, object, .. } => {
+            let schema = literal(schema, engine);
+            let object = literal(object, engine);
+            if engine == "mysql" {
+                format!("SELECT ROUTINE_DEFINITION FROM INFORMATION_SCHEMA.ROUTINES
+                    WHERE ROUTINE_SCHEMA={schema} AND ROUTINE_NAME={object}")
+            } else {
+                format!("SELECT m.definition FROM sys.sql_modules m
+                    JOIN sys.objects o ON o.object_id=m.object_id JOIN sys.schemas s ON s.schema_id=o.schema_id
+                    WHERE s.name={schema} AND o.name={object}")
+            }
+        }
+        Request::ForeignKeys { schema, object, .. } => {
+            let schema = literal(schema, engine);
+            let object = literal(object, engine);
+            if engine == "mysql" {
+                format!("SELECT k.CONSTRAINT_NAME,k.COLUMN_NAME,k.REFERENCED_TABLE_SCHEMA,k.REFERENCED_TABLE_NAME,k.REFERENCED_COLUMN_NAME
+                    FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE k
+                    WHERE k.TABLE_SCHEMA={schema} AND k.TABLE_NAME={object} AND k.REFERENCED_TABLE_NAME IS NOT NULL
+                    ORDER BY k.CONSTRAINT_NAME,k.ORDINAL_POSITION")
+            } else {
+                format!("SELECT fk.name,pc.name,rs.name,ro.name,rc.name
+                    FROM sys.foreign_keys fk
+                    JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id=fk.object_id
+                    JOIN sys.objects po ON po.object_id=fk.parent_object_id
+                    JOIN sys.schemas ps ON ps.schema_id=po.schema_id
+                    JOIN sys.columns pc ON pc.object_id=fkc.parent_object_id AND pc.column_id=fkc.parent_column_id
+                    JOIN sys.objects ro ON ro.object_id=fk.referenced_object_id
+                    JOIN sys.schemas rs ON rs.schema_id=ro.schema_id
+                    JOIN sys.columns rc ON rc.object_id=fkc.referenced_object_id AND rc.column_id=fkc.referenced_column_id
+                    WHERE ps.name={schema} AND po.name={object}
+                    ORDER BY fk.name,fkc.constraint_column_id")
             }
         }
         Request::Search { term, .. } => {

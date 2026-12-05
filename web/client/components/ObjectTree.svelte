@@ -3,6 +3,7 @@
   import { api } from '../../shared/api.js';
   import { loadVisibleNamespaces, saveVisibleNamespaces } from '../visibleNamespaces.js';
   import { loadExpandedNamespaces, saveExpandedNamespaces, loadCollapsedGroups, saveCollapsedGroups } from '../treeExpansion.js';
+  import Modal from '../../shared/components/Modal.svelte';
 
   let { connection, onObject, onQuery, onCopy, activeObject, canBrowse } = $props();
   let schemas = $state(null);
@@ -115,11 +116,32 @@
 
   async function expand(schema) {
     const key = ':' + schema;
-    expanded[key] = { loading: true, objects: [], error: '' };
+    expanded[key] = { loading: true, objects: [], routines: [], error: '' };
     const entry = expanded[key];
-    try { entry.objects = (await browse('objects', schema)).rows; }
+    try {
+      [entry.objects, entry.routines] = await Promise.all([
+        browse('objects', schema).then((response) => response.rows),
+        browse('routines', schema).then((response) => response.rows).catch(() => []),
+      ]);
+    }
     catch (failure) { entry.error = failure.message; }
     finally { entry.loading = false; }
+  }
+
+  // 例程定义只读展示，弹窗内可选中复制，不提供执行入口。
+  let routineView = $state(null);
+  let routineRequest = 0;
+  async function openRoutine(schema, name, kind) {
+    const id = ++routineRequest;
+    routineView = { id, schema, name, kind, body: '', error: '', loading: true };
+    try {
+      const response = await api('/api/connections/metadata', { kind: 'routine_definition', connection: connection.id, schema, object: name });
+      if (id === routineRequest && routineView) routineView.body = response.rows.map(([text]) => text ?? '').join('\n\n');
+    } catch (failure) {
+      if (id === routineRequest && routineView) routineView.error = failure.message;
+    } finally {
+      if (id === routineRequest && routineView) routineView.loading = false;
+    }
   }
 
   function toggle(schema) {
@@ -316,9 +338,37 @@
               {/each}
               {/if}
             {/each}
+            {#if expanded[':' + schema].routines?.length}
+              <button type="button" class="object-kind" aria-expanded={!collapsed.has('例程')} onclick={() => toggleGroup('例程')}>
+                <svg class="object-icon" viewBox="0 0 24 24" aria-hidden="true">{@html icons.other}</svg>例程 · {expanded[':' + schema].routines.length}{collapsed.has('例程') ? ' ▸' : ' ▾'}
+              </button>
+              {#if !collapsed.has('例程')}
+                {#each expanded[':' + schema].routines as [name, kind] (name + ':' + kind)}
+                  <div class="object-row">
+                    <button class="secondary" title={kind === 'PROCEDURE' ? '存储过程（只读查看定义）' : '函数（只读查看定义）'}
+                      onclick={() => { objectMenu = null; void openRoutine(schema, name, kind); }}>
+                      <svg class="object-icon" viewBox="0 0 24 24" aria-hidden="true">{@html icons.other}</svg>{name}</button>
+                  </div>
+                {/each}
+              {/if}
+            {/if}
           </div>
         {/if}
       </div>
     {/each}
   </div>
+{/if}
+
+{#if routineView}
+  <Modal title={(routineView.kind === 'PROCEDURE' ? '存储过程 ' : '函数 ') + routineView.schema + '.' + routineView.name + '（只读）'} wide
+    close={() => { routineView = null; }}>
+    {#if routineView.loading}<p role="status">正在读取定义…</p>{/if}
+    {#if routineView.error}<p role="alert">{routineView.error}</p>{/if}
+    {#if !routineView.loading && !routineView.error}<pre class="cell-detail">{routineView.body || '（数据库未返回定义，可能缺少查看权限）'}</pre>{/if}
+    <div class="row-actions">
+      <button class="secondary" type="button" disabled={!routineView.body}
+        onclick={() => { void navigator.clipboard.writeText(routineView.body); }}>复制</button>
+      <button class="secondary" type="button" onclick={() => { routineView = null; }}>关闭</button>
+    </div>
+  </Modal>
 {/if}

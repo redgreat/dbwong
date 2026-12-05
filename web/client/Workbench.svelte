@@ -5,6 +5,7 @@
   import { clientSurface } from './clientBus.js';
   import { CONNECTION_SORTS, loadConnectionSort, saveConnectionSort, sortConnections } from './connectionSort.js';
   import { GRID_DENSITIES, TAB_COLORS, loadGridDensity, loadTabColors, saveGridDensity, saveTabColors } from './gridDensity.js';
+  import { dangerousReasons } from './dangerousSql.js';
   import Modal from '../shared/components/Modal.svelte';
   import ObjectTree from './components/ObjectTree.svelte';
   import SqlEditor from './components/SqlEditor.svelte';
@@ -157,6 +158,10 @@
   });
 
   onMount(() => {
+    void restoreSession().finally(() => { sessionReady = true; });
+  });
+
+  onMount(() => {
     const handlers = {
       'dbwong-toolbar:new-query': () => {
         if (!active?.connection) { report('请先在左侧选择一个连接。', true); return; }
@@ -260,7 +265,40 @@
     try { tab.capabilities = await api('/api/connections/capabilities', {connection:connection.id}); }
     catch (error) { report(error.message,true); }
     finally { tab.loading = false; }
+    return tab;
   }
+
+  // 刷新页面后恢复 SQL 标签（DBFlux 的会话恢复）。仅存于本浏览器标签页的 sessionStorage，不经服务端。
+  const sessionKey = $derived('dbwong-session:' + username);
+  function saveSession() {
+    const snapshot = {
+      active: tabs.findIndex(tab => tab.id === activeId),
+      tabs: tabs.map(tab => ({connectionId:tab.connection.id, draft:tab.draft, title:tab.title, pinned:tab.pinned,
+        cloud:$state.snapshot(tab.cloud), schema:tab.object?.schema ?? null, object:tab.object?.object ?? null})),
+    };
+    try { sessionStorage.setItem(sessionKey, JSON.stringify(snapshot)); } catch {}
+  }
+  async function restoreSession() {
+    let saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null'); } catch {}
+    if (!Array.isArray(saved?.tabs)) return;
+    const restored = [];
+    for (const item of saved.tabs) {
+      const connection = data.connections.find(row => row.id === item.connectionId);
+      if (!connection) continue;
+      const tab = await open(connection, true, item.draft ?? '', null, item.title ?? '', item.cloud ?? null);
+      tab.pinned = !!item.pinned;
+      if (item.schema && item.object) void inspect(tab, item.schema, item.object);
+      restored.push(tab);
+    }
+    const target = restored[saved.active] ?? restored.at(-1);
+    if (target) activeId = target.id;
+  }
+  // 标签变化即写入会话；恢复完成前不写，避免把空状态覆盖已保存的会话。
+  $effect(() => {
+    if (sessionReady) saveSession();
+  });
+  let sessionReady = $state(false);
 
   function qualifiedName(connection, schema, object) {
     const quote = connection.engine === 'mysql'
@@ -357,23 +395,40 @@
   }
 
   async function inspect(tab, schema, object) {
-    const target = {schema, object, columns:[], indexes:[], loading:true, error:''};
+    const target = {schema, object, columns:[], indexes:[], foreignKeys:[], loading:true, error:''};
     tab.object = target;
     const current = tab.object;
     try {
       const connection = tab.connection.id;
-      const [columns, indexes] = await Promise.all([
+      const [columns, indexes, foreignKeys] = await Promise.all([
         api('/api/connections/metadata', {kind:'columns',connection,schema,object}),
-        api('/api/connections/metadata', {kind:'indexes',connection,schema,object})
+        api('/api/connections/metadata', {kind:'indexes',connection,schema,object}),
+        api('/api/connections/metadata', {kind:'foreign_keys',connection,schema,object}).catch(() => ({rows:[]}))
       ]);
       current.columns = columns.rows;
       current.indexes = indexes.rows;
+      current.foreignKeys = foreignKeys.rows;
     } catch (error) { current.error = error.message; }
     finally { current.loading = false; }
   }
 
-  async function execute(tab, sql, explain = false, script = false) {
+  // 高风险语句先确认（DBFlux 的危险查询确认）；解释计划只读，不需要确认。
+  let pendingDanger = $state(null);
+  function confirmDanger() {
+    const pending = pendingDanger;
+    pendingDanger = null;
+    if (pending) void execute(pending.tab, pending.sql, pending.explain, pending.script, true);
+  }
+
+  async function execute(tab, sql, explain = false, script = false, confirmed = false) {
     if (tab.running || !tab.capabilities?.query || !sql.trim()) return;
+    if (!confirmed && !explain) {
+      const reasons = dangerousReasons(sql);
+      if (reasons.length) {
+        pendingDanger = { tab, sql, explain, script, reasons };
+        return;
+      }
+    }
     if (tab.transaction) {
       if (!explain && !script) await transaction(tab,'execute',sql);
       return;
@@ -594,10 +649,12 @@
             </table>
           </div>
           {#each active.object.indexes as [name, definition]}<p><strong>{name}</strong> · <code>{definition}</code></p>{/each}
+          {#each active.object.foreignKeys as [name, column, refSchema, refTable, refColumn]}<p><strong>{name}</strong> · 外键 {column} → <code>{refSchema}.{refTable}({refColumn})</code></p>{/each}
           {#key [active.connection.id,active.object.schema,active.object.object]}
             {#if ['postgres','mysql','mssql'].includes(active.connection.engine)}
               <TableData connection={active.connection} object={active.object} density={density} username={username}
-                onExport={(spec) => { excel = {kind:'export', mode:'table', ...spec}; }} />
+                onExport={(spec) => { excel = {kind:'export', mode:'table', ...spec}; }}
+                onReference={(sql) => { void open(active.connection, true, sql); }} />
             {/if}
             <StructurePreview engine={active.connection.engine} object={active.object}
               onDraft={(sql) => {active.draft=sql;active.editorVersion=(active.editorVersion ?? 0)+1;}} />
@@ -648,6 +705,18 @@
       filter={excel.filter ?? ''} {report} onClose={() => { excel = null; }} />
   {/if}
 </div>
+
+{#if pendingDanger}
+  <Modal title="确认执行高风险语句？" close={() => { pendingDanger = null; }}>
+    <p>以下语句可能删除数据或修改整表，执行前请确认目标库与条件。</p>
+    <ul>{#each pendingDanger.reasons as reason (reason)}<li>{reason}</li>{/each}</ul>
+    <pre class="cell-detail">{pendingDanger.sql}</pre>
+    <div class="row-actions">
+      <button class="secondary" type="button" onclick={() => { pendingDanger = null; }}>取消</button>
+      <button class="destructive" type="button" onclick={confirmDanger}>仍然执行</button>
+    </div>
+  </Modal>
+{/if}
 
 {#if cloudTab}
   <Modal title="保存云脚本" close={() => { if (!cloudBusy) cloudTab = null; }}>

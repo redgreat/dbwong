@@ -2,8 +2,35 @@
   import { api } from '../../shared/api.js';
   import { GRID_PAGE_SIZES, loadFreezeFirstColumn, loadPageSize, loadTableColumns, saveFreezeFirstColumn, savePageSize, saveTableColumns } from '../gridDensity.js';
   import Modal from '../../shared/components/Modal.svelte';
+  import { referenceQuery, rowStatement, sqlLiteral } from '../rowStatements.js';
+  import RowInspector from './RowInspector.svelte';
+  import { onMount } from 'svelte';
 
-  let { connection, object, onExport, density = 'standard', username = '' } = $props();
+  let { connection, object, onExport, onReference, density = 'standard', username = '' } = $props();
+  let foreignKeys = $state([]);
+  let inspectIndex = $state(null);
+  onMount(() => {
+    api('/api/connections/metadata', {kind:'foreign_keys', connection:connection.id, schema:object.schema, object:object.object})
+      .then((response) => { foreignKeys = response.rows; })
+      .catch(() => { foreignKeys = []; });
+  });
+  // 检查器只列出单列外键，且该列在当前行有值。
+  const references = $derived.by(() => {
+    if (inspectIndex === null || !page?.items[inspectIndex]) return [];
+    const row = cells(page.items[inspectIndex]);
+    const groups = new Map();
+    for (const [name, column, refSchema, refTable, refColumn] of foreignKeys) {
+      groups.set(name, [...(groups.get(name) ?? []), {column, refSchema, refTable, refColumn}]);
+    }
+    return [...groups].flatMap(([name, parts]) => parts.length === 1 && row[parts[0].column] != null
+      ? [{key:name, ...parts[0], value:row[parts[0].column]}] : []);
+  });
+  function moveInspect(delta) {
+    inspectIndex = Math.min(page.items.length - 1, Math.max(0, (inspectIndex ?? 0) + delta));
+  }
+  function openReference(reference) {
+    onReference?.(referenceQuery(connection.engine, reference.refSchema, reference.refTable, reference.refColumn, reference.value));
+  }
   const tableKey = { connection: connection.id, schema: object.schema, object: object.object };
   let freeze = $state(loadFreezeFirstColumn(username));
   let pageSize = $state(loadPageSize(username));
@@ -93,6 +120,20 @@
     return typeof value === 'object' ? JSON.stringify(value) : String(value);
   }
 
+  const hasKey = $derived((page?.columns ?? []).some(([, , key]) => key));
+  // 复制为语句只读取当前页行数据，不执行，也不改变草稿。
+  async function copyRowSql(item, action) {
+    const sql = rowStatement(connection.engine, object.schema, object.object, page.columns, cells(item), action);
+    if (!sql) {
+      message = action === 'insert' ? '当前表没有可写字段。' : '该表没有主键，无法生成 UPDATE 或 DELETE。';
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(sql);
+      message = '已复制 ' + action.toUpperCase() + ' 语句。';
+    } catch { message = '无法写入剪贴板。'; }
+  }
+
   function request(kind, fields) {
     return api('/api/connections/table', {
       connection:connection.id, schema:object.schema, table:object.object, kind, ...fields
@@ -109,6 +150,7 @@
       });
       page = result.data;
       offset = next;
+      inspectIndex = null;
     } catch (failure) { message = failure.message; }
     finally { busy = false; }
   }
@@ -167,8 +209,22 @@
       <label>排序字段<select bind:value={sort}><option value="">默认</option>{#each page.columns as [name]}<option value={name}>{name}</option>{/each}</select></label>
       <label>倒序<input type="checkbox" bind:checked={descending}></label>
     </div>
+    {#if inspectIndex !== null && page.items[inspectIndex]}
+      <RowInspector columns={page.columns.map(([name]) => ({name, index:name}))} row={cells(page.items[inspectIndex])}
+        position={inspectIndex + 1} total={page.items.length} onMove={moveInspect} onClose={() => { inspectIndex = null; }} />
+      {#if references.length}
+        <div class="row-inspector row-inspector-refs" aria-label="外键引用">
+          <strong>引用（打开为查询草稿，不自动执行）</strong>
+          {#each references as reference (reference.key)}
+            <button class="secondary" type="button" onclick={() => openReference(reference)}>
+              {reference.column} → {reference.refSchema}.{reference.refTable}.{reference.refColumn} = {sqlLiteral(connection.engine, reference.value)}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    {/if}
     <div class="table-scroll">
-      <table aria-label="表行" class:grid-compact={density === 'compact'} class:grid-freeze-first={freeze}><thead><tr>{#each shown as [name]}<th scope="col">{name}</th>{/each}{#if page.editable}<th>操作</th>{/if}</tr></thead>
+      <table aria-label="表行" class:grid-compact={density === 'compact'} class:grid-freeze-first={freeze}><thead><tr>{#each shown as [name]}<th scope="col">{name}</th>{/each}<th>复制 SQL</th>{#if page.editable}<th>操作</th>{/if}</tr></thead>
         <tbody>{#each page.items as item, rowIndex}{@const row = cells(item)}
           <tr>{#each shown as [name]}<td class="table-data-cell"
               class:cell-editing={page.editable && isEditing(rowIndex, name)}
@@ -185,10 +241,16 @@
                   onblur={(event) => { if (editing?.rowIndex === rowIndex && editing.name === name) setCellEdit(rowIndex, name, event.currentTarget.value); }}>
               {:else if edits[rowIndex]?.[name] !== undefined}
                 <span class="cell-dirty">{display(edits[rowIndex][name])}</span>
-              {:else}{display(row[name])}{/if}</td>{/each}{#if page.editable}
+              {:else}{display(row[name])}{/if}</td>{/each}
+          <td><div class="row-actions">
+            <button class="secondary" type="button" aria-pressed={inspectIndex === rowIndex} onclick={() => { inspectIndex = inspectIndex === rowIndex ? null : rowIndex; }}>详情</button>
+            <button class="secondary" type="button" onclick={() => copyRowSql(item, 'insert')}>INSERT</button>
+            <button class="secondary" type="button" disabled={!hasKey} onclick={() => copyRowSql(item, 'update')}>UPDATE</button>
+            <button class="secondary" type="button" disabled={!hasKey} onclick={() => copyRowSql(item, 'delete')}>DELETE</button>
+          </div></td>{#if page.editable}
           <td><div class="row-actions"><button class="secondary" onclick={() => edit('update',item)}>改行</button>
           <button class="secondary destructive" onclick={() => edit('delete',item)}>删行</button></div></td>{/if}</tr>
-        {:else}<tr><td colspan={shown.length + Number(page.editable)}>暂无数据</td></tr>{/each}</tbody>
+        {:else}<tr><td colspan={shown.length + 1 + Number(page.editable)}>暂无数据</td></tr>{/each}</tbody>
       </table>
     </div>
     <div class="row-actions">
