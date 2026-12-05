@@ -286,7 +286,7 @@ GitHub Release v0.1.11 构建 GHCR 镜像 `ghcr.io/redgreat/dbwong:v0.1.11`（�
 
 工作台新增结果行详情、表行复制 DML、结果图表、JSON 与 Markdown 导出；服务端元数据新增外键查询（PostgreSQL、MySQL、SQL Server）。外键在对象结构区展示。`docs/system-features.md` 整理了当前系统功能、接口、迁移与验收状态。
 
-第二轮（参照 DBFlux）：对象树「例程」分组与只读定义查看；危险语句执行前确认；刷新后恢复 SQL 标签（sessionStorage）；表数据行详情与单列外键引用草稿。元数据接口新增 `routines`、`routine_definition`。无数据库迁移。发布版本 v0.1.12 与客户端 client-v0.1.9，发布记录见下文。
+第二轮（参照 DBFlux）：对象树「例程」分组与只读定义查看；危险语句执行前确认；刷新后恢复 SQL 标签（sessionStorage）；表数据行详情与单列外键引用草稿。元数据接口新增 `routines`、`routine_definition`。无数据库迁移。已发布：GitHub Release `v0.1.12` 触发 Actions 构建 GHCR 镜像 `ghcr.io/redgreat/dbwong:v0.1.12`，工作流成功；`client-v0.1.9` 构建 MSI（sha256:08cbcfee…）并发布，安装与 WebView2 冒烟通过。`deploy/dockerwong/compose.yaml` 镜像标签已更新为 v0.1.12，尚未在 dockerwong 上拉取启动。
 
 - 验证：`web` 的 `npm run build` 通过；`cargo check` 通过（本机缺少 MSVC 链接器，使用 GNU 工具链检查）；DML 生成与图表数据处理用临时脚本核对。
 - 未验证：本机没有 PostgreSQL，未运行 `tests/smoke.py`，也未在浏览器中点击验收新界面，相关交互待隔离库与浏览器回归。
